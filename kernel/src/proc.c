@@ -14,7 +14,9 @@ void init_proc() {
   // WEEK2: add ctx and kstack for interruption
   // WEEK3: add pgdir
   // WEEK5: semaphore
-  TODO();
+//  TODO();
+  pcb[0].status = RUNNING;
+
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -22,7 +24,16 @@ void init_proc() {
 
 proc_t *proc_alloc() {
   // WEEK1: alloc a new proc, find a unused pcb from pcb[1..PROC_NUM-1], return NULL if no such one
-  TODO();
+//  TODO();
+  for(int i = 1; i < PROC_NUM; i++){
+    proc_t *curr_pcb = pcb + i;
+    if(curr_pcb->status == UNUSED){
+      curr_pcb->status = UNINIT;
+      pcb->pid = next_pid++;
+      return curr_pcb;
+    }
+  }
+  return NULL;
 }
 
 void proc_free(proc_t *proc) {
