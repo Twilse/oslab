@@ -24,6 +24,14 @@ uint32_t load_elf(PD *pgdir, const char *name) {
     if (ph.p_type == PT_LOAD) {
       // WEEK1: Load segment to physical memory
       // TODO();
+        uint32_t length = (uint32_t)(ph.p_filesz);
+        uint32_t off = (uint32_t)(ph.p_offset);
+        void *buf = (void *) ph.p_vaddr;
+        iread(inode, off, buf, length);
+        uint32_t limit = (uint32_t)(ph.p_memsz);
+        if(length < limit){
+            memset(buf + length, 0, limit - length);
+        }
 
       // WEEK3-virtual-memory: Load segment to virtual memory
       // TODO();
@@ -82,6 +90,10 @@ int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
   ctx->eip = eip;
   // TODO: WEEK2 init ctx->ss and esp
   // TODO: WEEK2 load arguments
+
+  ctx->ss = USEL(SEG_UDATA);
+  ctx->esp = 0x200000-16;
+
   ctx->eflags = 0x002; // TODO: WEEK2-interrupt change me to 0x202
   return 0;
 }

@@ -113,6 +113,9 @@ void irq_handle(Context *ctx) {
   // TODO: WEEK2 handle serial and timer
   // TODO: WEEK3-virtual-memory: page fault
   // TODO: WEEK4-process-api: schedule
+    case EX_SYSCALL:
+      do_syscall(ctx);
+      break;
   default: {
     // printf("Get error irq %d\n", ctx->irq);
     assert(ctx->irq >= T_IRQ0 && ctx->irq < T_IRQ0 + NR_INTR);

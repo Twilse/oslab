@@ -6,9 +6,12 @@
 // TODO: WEEK2: adjust the struct to the correct order
 // TODO: WEEK2: add esp and ss
 typedef struct Context {
-  uint32_t eax, ebx, ecx, edx, esi, 
-           edi, ebp, eip, cs, ds, 
-           eflags, irq, errcode;
+//  uint32_t eax, ebx, ecx, edx, esi,
+//           edi, ebp, eip, cs, ds,
+//           eflags, irq, errcode;
+    uint32_t ds, ebp, edi, esi, edx,
+            ecx, ebx, eax, irq, errcode,
+            eip, cs, eflags, esp, ss;
 } Context;
 
 void init_cte();

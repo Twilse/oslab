@@ -16,6 +16,9 @@ void init_proc() {
   // WEEK5: semaphore
 //  TODO();
   pcb[0].status = RUNNING;
+  pcb[0].kstack = (void *)(KER_MEM - PGSIZE);
+  pcb[0].ctx = &(pcb[0].kstack->ctx);
+
 
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
@@ -29,6 +32,10 @@ proc_t *proc_alloc() {
     proc_t *curr_pcb = pcb + i;
     if(curr_pcb->status == UNUSED){
       curr_pcb->status = UNINIT;
+
+      curr_pcb->kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+      curr_pcb->ctx = &(curr_pcb->kstack->ctx);
+
       pcb->pid = next_pid++;
       return curr_pcb;
     }
@@ -50,7 +57,10 @@ void proc_run(proc_t *proc) {
   // WEEK1: start os
   proc->status = RUNNING;
   curr = proc;
-  ((void(*)())curr->entry)();
+//  ((void(*)())curr->entry)();
+  set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  irq_iret(proc->ctx);
+
 }
 
 void proc_addready(proc_t *proc) {
