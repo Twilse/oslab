@@ -16,8 +16,8 @@ int main() {
   init_fs();
   //init_page(); // uncomment me at WEEK3-virtual-memory
   init_cte(); // uncomment me at WEEK2-interrupt
-  //init_timer(); // uncomment me at WEEK2-interrupt
-   init_proc(); // uncomment me at WEEK1-os-start
+  init_timer(); // uncomment me at WEEK2-interrupt
+  init_proc(); // uncomment me at WEEK1-os-start
   //init_dev(); // uncomment me at Lab3-1
   printf("Hello from OS!\n");
   init_user_and_go();
@@ -37,7 +37,8 @@ void init_user_and_go() {
   proc_t *proc = proc_alloc();
   assert(proc);
   // 1. without args
-  assert(load_user(pgdir, proc->ctx, "systest", NULL) == 0);
+  char *argv[] = {"sh1", NULL};//week2 argv[]
+  assert(load_user(pgdir, proc->ctx, "sh1", argv) == 0);
   proc_run(proc);
 
 }

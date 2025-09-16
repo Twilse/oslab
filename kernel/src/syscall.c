@@ -69,7 +69,16 @@ void sys_sleep(int ticks) {
 int sys_exec(const char *path, char *const argv[]) {
   // TODO(); // WEEK2-interrupt, WEEK3-virtual-memory
   // DEFAULT
-  printf("sys_exec is not implemented yet.");
+  proc_t *proc = proc_curr();
+  PD *pd = NULL;
+//  proc_t *proc = proc_alloc();
+  assert(proc);
+  if(load_user(pd, proc->ctx, path, argv) != 0){
+//      proc_free(proc);
+      return -1;
+  }
+  irq_iret(proc->ctx);
+
   while(1);
 }
 

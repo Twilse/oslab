@@ -58,7 +58,11 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
     assert(argc < MAX_ARGS_NUM);
     // WEEK2-interrupt: push the string of argv[argc] to stack, record its va to argv_va[argc]
     // WEEK3-virtual-memory: start virtual memory mechanism
-    TODO();
+//    TODO();
+    int len = (int)strlen(argv[argc]);
+    stack_top -= len + 1;
+    strcpy(stack_top, argv[argc]);
+    argv_va[argc] = (uint32_t)stack_top;
   }
   argv_va[argc] = 0; // set last argv NULL
   stack_top -= ADDR2OFF(stack_top) % 4; // align to 4 bytes
@@ -69,7 +73,10 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
   }
 
   // WEEK2-interrupt: push the address of the argv array as argument for _start
-  TODO();
+//  TODO();
+  size_t *argv_ptr = (size_t *)stack_top;
+  stack_top -= 4;
+  *(size_t **)stack_top = argv_ptr;
    
   // WEEK3-virtual-memory: start virtual memory mechanism
   
@@ -92,8 +99,8 @@ int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
   // TODO: WEEK2 load arguments
 
   ctx->ss = USEL(SEG_UDATA);
-  ctx->esp = 0x200000-16;
+  ctx->esp = load_arg(pgdir, argv);
 
-  ctx->eflags = 0x002; // TODO: WEEK2-interrupt change me to 0x202
+  ctx->eflags = 0x202; // TODO: WEEK2-interrupt change me to 0x202
   return 0;
 }
