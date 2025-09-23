@@ -19,6 +19,7 @@ void init_proc() {
   pcb[0].kstack = (void *)(KER_MEM - PGSIZE);
   pcb[0].ctx = &(pcb[0].kstack->ctx);
 
+  pcb[0].pgdir = vm_curr();
 
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
@@ -33,10 +34,15 @@ proc_t *proc_alloc() {
     if(curr_pcb->status == UNUSED){
       curr_pcb->status = UNINIT;
 
-      curr_pcb->kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+      curr_pcb->pgdir = vm_curr();
+
+//      curr_pcb->kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
+      curr_pcb->kstack = (kstack_t *)kalloc();
+//        Log("%p is used to be a kstack\n", (void *) curr_pcb->kstack);
       curr_pcb->ctx = &(curr_pcb->kstack->ctx);
 
-      pcb->pid = next_pid++;
+//      curr_pcb->pgdir = vm_curr();
+      curr_pcb->pid = next_pid++;
       return curr_pcb;
     }
   }
@@ -58,6 +64,7 @@ void proc_run(proc_t *proc) {
   proc->status = RUNNING;
   curr = proc;
 //  ((void(*)())curr->entry)();
+  set_cr3(proc->pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
   irq_iret(proc->ctx);
 

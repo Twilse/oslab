@@ -122,6 +122,10 @@ void irq_handle(Context *ctx) {
     case T_IRQ0 + IRQ_TIMER:
         timer_handle();
         break;
+    case EX_PF:
+//        Log("PAGE_FAULT:eip=%p, esp=%p, ebp=%p", ctx->eip, ctx->esp, ctx->ebp);
+        vm_pgfault(get_cr2(), (int)(ctx->errcode));
+//        break;//不用break，函数不会返回。
 
   default: {
     // printf("Get error irq %d\n", ctx->irq);

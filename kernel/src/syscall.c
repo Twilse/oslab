@@ -41,16 +41,22 @@ int sys_read(int fd, void *buf, size_t count) {
 
 int sys_brk(void *addr) {
   // TODO: WEEK3-virtual-memory
-  // proc_t * proc = proc_curr();// uncomment me in WEEK3-virtual-memory
-  size_t brk = 0; // rewrite me
-  size_t new_brk = 0; // rewrite me
+   proc_t * proc = proc_curr();// uncomment me in WEEK3-virtual-memory
+  size_t brk = proc->brk; // rewrite me
+  size_t new_brk = PAGE_UP(addr); // rewrite me
   if (brk == 0) {
-    // proc_curr()->brk = new_brk; // uncomment me in WEEK3-virtual-memory
+    proc_curr()->brk = new_brk; // uncomment me in WEEK3-virtual-memory
   } else if (new_brk > brk) {
-    TODO();
+//    TODO();
+    PD *curr_pd = vm_curr();
+    vm_map(curr_pd, brk, new_brk - brk, 7);
+    proc->brk = new_brk;
   } else if (new_brk < brk) {
     // can just do nothing
     // recover memory, Lab 1 extend
+    PD *curr_pd = vm_curr();
+    vm_unmap(curr_pd, new_brk, brk - new_brk);
+    proc->brk = new_brk;
   }
   return 0;
 }
@@ -69,21 +75,69 @@ void sys_sleep(int ticks) {
 int sys_exec(const char *path, char *const argv[]) {
   // TODO(); // WEEK2-interrupt, WEEK3-virtual-memory
   // DEFAULT
+//  proc_t *proc = proc_curr();
+//  PD *pd = NULL;
+////  proc_t *proc = proc_alloc();
+//  assert(proc);
+//  if(load_user(pd, proc->ctx, path, argv) != 0){
+////      proc_free(proc);
+//      return -1;
+//  }
+//  irq_iret(proc->ctx);
+
+//    Log("start sys_exec");
+
   proc_t *proc = proc_curr();
-  PD *pd = NULL;
-//  proc_t *proc = proc_alloc();
-  assert(proc);
-  if(load_user(pd, proc->ctx, path, argv) != 0){
-//      proc_free(proc);
+  if (!proc) return -1;
+
+  /* 1) 分配新的页目录 */
+  PD *pd_new = vm_alloc();
+  if (!pd_new) {
       return -1;
   }
+
+  /* 2) 尝试把用户程序加载到 pd_new 管理的虚拟地址空间 */
+  /* load_user 的签名在你的代码里可能是 (PD*, ctx, name, argv) */
+  if (load_user(pd_new, proc->ctx, path, argv) != 0) {
+    /* 加载失败：回收新分配的页目录（如果实现了 vm_teardown） */
+//    Log("load failed");
+    vm_teardown(pd_new);//todo
+    return -1;
+  }
+
+  /* 3) 加载成功：切换进程的页目录与 CR3 */
+  PD *old_pd = proc->pgdir;
+  proc->pgdir = pd_new;
+
+  //debug
+//    Log("sys_exec: pd_new=%p old_pd=%p", pd_new, old_pd);
+//    Log("sys_exec: about to set_cr3(pd_new)");
+
+  /* 切换 CR3 使新页表生效（会刷新 TLB） */
+  set_cr3(pd_new);
+
+//    Log("sys_exec: set_cr3 done, current CR3=%p", get_cr3());
+///* before teardown */
+//    Log("sys_exec: about to vm_teardown(old_pd=%p)", old_pd);
+  /* 4) 更新当前进程内核栈在 TSS 中的值（每进程独立内核栈） */
+  set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);
+  if (old_pd && old_pd != pd_new) {
+    vm_teardown(old_pd);//todo
+//      Log("sys_exec: vm_teardown(old_pd) done");
+
+  }
+
+//    Log("exec success");
   irq_iret(proc->ctx);
 
   while(1);
 }
 
 int sys_getpid() {
-  TODO(); // WEEK3-virtual-memory
+//  TODO(); // WEEK3-virtual-memory
+  proc_t *curr_proc = proc_curr();
+  if (!curr_proc) return -1;
+  return (int)curr_proc->pid;
 }
 
 int sys_gettid() {
