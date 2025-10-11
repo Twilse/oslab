@@ -34,11 +34,47 @@ void init_user_and_go() {
 //  proc_run(proc);
   // WEEK2: interrupt
 //  PD *pgdir = NULL;
-  proc_t *proc = proc_alloc();
-  assert(proc);
-  // 1. without args
-  char *argv[] = {"sh1", NULL};//week2 argv[]
-  assert(load_user(proc->pgdir, proc->ctx, "sh1", argv) == 0);
-  proc_run(proc);
+//week4 old
+//  proc_t *proc = proc_alloc();
+//  assert(proc);
+//  // 1. without args
+//  char *argv[] = {"sh1", NULL};//week2 argv[]
+//  assert(load_user(proc->pgdir, proc->ctx, "sh1", argv) == 0);
+////  proc_run(proc);
+//
+//  proc_addready(proc);
+//  while(1) {
+//    proc_yield();
+//  }
+//    while (1) sti();
+//  sti();
+//  while (1) proc_yield();
+//week4 old end
+//    proc_t *proc = proc_alloc();
+//    assert(proc);
+//    char *argv[] = {"ping2", "114514", NULL};
+//    assert(load_user(proc->pgdir, proc->ctx, "ping2", argv) == 0);
+//    proc_addready(proc);
+//
+//    proc = proc_alloc();
+//    assert(proc);
+//    argv[1] = "1919810";//todo
+//    assert(load_user(proc->pgdir, proc->ctx, "ping2", argv) == 0);
+//    proc_addready(proc);
+//
+////    while (1) proc_yield();
+////    sti();
+//    while (1) sti();
+
+    proc_t *proc = proc_alloc();
+    assert(proc);
+    char *argv[] = {"sh", NULL};
+    assert(load_user(proc->pgdir, proc->ctx, "sh", argv) == 0);
+    proc_addready(proc);
+
+//    while (1) proc_yield();
+//    sti();
+    while (1) sti();
+
 
 }

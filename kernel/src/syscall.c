@@ -65,8 +65,8 @@ void sys_sleep(int ticks) {
   // TODO(); // WEEK2-interrupt
   uint32_t beg_tick = get_tick();
   while(get_tick() - beg_tick <= ticks){
-    sti(); hlt(); cli(); // chage to me in WEEK2-interrupt
-    // proc_yield(); // change to me in WEEK4-process-api
+//    sti(); hlt(); cli(); // chage to me in WEEK2-interrupt
+      proc_yield(); // change to me in WEEK4-process-api
     // thread_yield();
   }
   return;
@@ -149,7 +149,12 @@ void sys_yield() {
 }
 
 int sys_fork() {
-  TODO(); // WEEK4-process-api
+//  TODO(); // WEEK4-process-api
+    proc_t *new_proc = proc_alloc();
+    if(new_proc == NULL) return -1;
+    proc_copycurr(new_proc);
+    proc_addready(new_proc);
+    return (int)new_proc->pid;
 }
 
 void sys_exit(int status) {
@@ -157,12 +162,32 @@ void sys_exit(int status) {
 }
 
 void sys_exit_group(int status) {
-  TODO();
+//  TODO();
   // WEEK4 process api
+  proc_t *curr_proc = proc_curr();
+  proc_makezombie(curr_proc, status);
+  INT(0x81);
+  assert(0);
+
 }
 
 int sys_wait(int *status) {
-  TODO(); // WEEK4 process api
+//  TODO(); // WEEK4 process api
+  proc_t *curr_proc = proc_curr();
+  if(curr_proc->child_num == 0) return -1;
+  proc_t *zombie = proc_findzombie(curr_proc);
+  while(zombie == NULL){
+    proc_yield();
+    zombie = proc_findzombie(curr_proc);
+  }
+  if(status != NULL){
+    *status = zombie->exit_code;
+  }
+  int pid = (int)zombie->pid;
+  proc_free(zombie);
+  curr_proc->child_num--;
+  return pid;
+
 }
 
 int sys_sem_open(int value) {

@@ -34,15 +34,17 @@ proc_t *proc_alloc() {
     if(curr_pcb->status == UNUSED){
       curr_pcb->status = UNINIT;
 
-      curr_pcb->pgdir = vm_curr();
+//      curr_pcb->pgdir = vm_curr();
+      curr_pcb->pgdir = vm_alloc();//ysz: week4 new
 
 //      curr_pcb->kstack = (kstack_t *)(KER_MEM - 2 * PGSIZE);
       curr_pcb->kstack = (kstack_t *)kalloc();
-//        Log("%p is used to be a kstack\n", (void *) curr_pcb->kstack);
       curr_pcb->ctx = &(curr_pcb->kstack->ctx);
 
 //      curr_pcb->pgdir = vm_curr();
       curr_pcb->pid = next_pid++;
+      curr_pcb->parent = NULL;
+      curr_pcb->child_num = 0;
       return curr_pcb;
     }
   }
@@ -52,7 +54,16 @@ proc_t *proc_alloc() {
 void proc_free(proc_t *proc) {
   // WEEK3-virtual-memory: free proc's pgdir and kstack and mark it UNUSED
 
-  TODO();
+//  TODO();
+
+    proc->status = UNUSED;
+    vm_teardown(proc->pgdir);
+    proc->pgdir = NULL;
+    proc->kstack = NULL;
+    proc->ctx = NULL;
+    proc->pid = -1;
+    proc->brk = 0;
+
 }
 
 proc_t *proc_curr() {
@@ -72,7 +83,8 @@ void proc_run(proc_t *proc) {
 
 void proc_addready(proc_t *proc) {
   // WEEK4-process-api: mark proc READY
-  TODO();
+//  TODO();
+  proc->status = READY;
 }
 
 void proc_yield() {
@@ -87,6 +99,14 @@ void proc_copycurr(proc_t *proc) {
   // Lab3-1: dup opened files
   // Lab3-2: dup cwd
   // TODO();
+  proc_t *curr_proc = proc_curr();
+  vm_copycurr(proc->pgdir);
+  proc->brk = curr_proc->brk;
+  proc->kstack->ctx = curr_proc->kstack->ctx;
+  proc->ctx->eax = 0;
+  proc->parent = curr_proc;
+  curr_proc->child_num++;
+
 }
 
 void proc_makezombie(proc_t *proc, int exitcode) {
@@ -96,12 +116,26 @@ void proc_makezombie(proc_t *proc, int exitcode) {
 
   // Lab3-1: close opened files
   // Lab3-2: close cwd
-  TODO();
+//  TODO();
+    proc->status = ZOMBIE;
+    proc->exit_code = exitcode;
+    for(int i = 0; i < PROC_NUM; i++){
+        if(pcb[i].parent == proc){
+            pcb[i].parent = NULL;
+        }
+    }
 }
 
 proc_t *proc_findzombie(proc_t *proc) {
   // WEEK4-process-api: find a ZOMBIE whose parent is proc, return NULL if none
-  TODO();
+//  TODO();
+    for(int i = 0; i < PROC_NUM; i++){
+        proc_t *curr_proc = &pcb[i];
+        if(curr_proc->parent == proc && curr_proc->status == ZOMBIE){
+            return curr_proc;
+        }
+    }
+    return NULL;
 }
 
 void proc_block() {
@@ -132,5 +166,12 @@ file_t *proc_getfile(proc_t *proc, int fd) {
 
 void schedule(Context *ctx) {
   // WEEK4-process-api: save ctx to curr->ctx, then find a READY proc and run it
-  TODO();
+//  TODO();
+  curr->ctx = ctx;
+//  curr->status = READY;
+  int ready_proc = (curr - pcb + 1) % PROC_NUM;
+  for(; pcb[ready_proc].status != READY; ready_proc = (ready_proc + 1) % PROC_NUM);
+  proc_t *new_proc = &pcb[ready_proc];
+  proc_run(new_proc);
+
 }

@@ -100,13 +100,13 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
    char *stack_top = (char*)vm_walk(pgdir, USR_MEM - PGSIZE, 7) + PGSIZE; // change to me in WEEK3-virtual-memory
 
     /* DEBUG: basic stack page info */
-    char *stack_page_phys = (char*)vm_walk(pgdir, USR_MEM - PGSIZE, 7);
-    if (!stack_page_phys) {
-//        Log("DEBUG load_arg: stack page not mapped for pgdir %p\n", pgdir);
-    } else {
-//        Log("DEBUG load_arg: stack_page_phys=%p, stack_top_initial=%p, user_stack_va=0x%08x\n",
-//               stack_page_phys, stack_top, (unsigned) (USR_MEM - PGSIZE));
-    }
+//    char *stack_page_phys = (char*)vm_walk(pgdir, USR_MEM - PGSIZE, 7);
+//    if (!stack_page_phys) {
+////        Log("DEBUG load_arg: stack page not mapped for pgdir %p\n", pgdir);
+//    } else {
+////        Log("DEBUG load_arg: stack_page_phys=%p, stack_top_initial=%p, user_stack_va=0x%08x\n",
+////               stack_page_phys, stack_top, (unsigned) (USR_MEM - PGSIZE));
+//    }
 
   size_t argv_va[MAX_ARGS_NUM + 1];
   int argc;
@@ -147,6 +147,16 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
 }
 
 int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
+//debug
+//    printf("load_user: starting to load %s\n", name);
+//
+//    // 打印参数
+//    if (argv) {
+//        for (int i = 0; argv[i]; i++) {
+//            printf("load_user: argv[%d] = %s\n", i, argv[i]);
+//        }
+//    }
+    //end
   size_t eip = load_elf(pgdir, name);
   if (eip == -1) return -1;
   ctx->cs = USEL(SEG_UCODE);

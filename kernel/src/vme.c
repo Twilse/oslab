@@ -349,7 +349,20 @@ void vm_unmap(PD *pgdir, size_t va, size_t len) {
 
 void vm_copycurr(PD *pgdir) {
   // WEEK4-process-api: copy memory mapped in curr pd to pgdir
-  TODO();
+//  TODO();
+    PD *curr = vm_curr();
+    for(size_t va = PHY_MEM; va < USR_MEM; va += PGSIZE){
+        PTE *pte = vm_walkpte(curr, va, 0);
+        if(pte == NULL || ((pte->val & PTE_P) == 0)) continue;
+        int prot = (int)(pte->val & 0x7);
+        vm_map(pgdir, va, PGSIZE, prot);
+        void *pa_curr = PTE2PG(*pte);
+
+        void *pa_pgdir = vm_walk(pgdir, va, prot);
+
+        memcpy(pa_pgdir, pa_curr, PGSIZE);
+
+    }
 }
 
 void vm_pgfault(size_t va, int errcode) {
