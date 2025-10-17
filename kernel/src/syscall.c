@@ -175,11 +175,13 @@ int sys_wait(int *status) {
 //  TODO(); // WEEK4 process api
   proc_t *curr_proc = proc_curr();
   if(curr_proc->child_num == 0) return -1;
+//  proc_t *zombie = proc_findzombie(curr_proc);
+//  while(zombie == NULL){
+//    proc_yield();
+//    zombie = proc_findzombie(curr_proc);
+//  }
+  sem_p(&curr_proc->zombie_sem);
   proc_t *zombie = proc_findzombie(curr_proc);
-  while(zombie == NULL){
-    proc_yield();
-    zombie = proc_findzombie(curr_proc);
-  }
   if(status != NULL){
     *status = zombie->exit_code;
   }
@@ -191,19 +193,47 @@ int sys_wait(int *status) {
 }
 
 int sys_sem_open(int value) {
-  TODO(); // WEEK5-semaphore
+//  TODO(); // WEEK5-semaphore
+    proc_t *curr_proc = proc_curr();
+    int new_usem_idx = proc_allocusem(curr_proc);
+    if(new_usem_idx < 0){
+        return -1;
+    }
+    usem_t *empty_usem = usem_alloc(value);
+    if(empty_usem == NULL){
+        return -1;
+    }
+    curr_proc->usems[new_usem_idx] = empty_usem;
+    return new_usem_idx;
 }
 
 int sys_sem_p(int sem_id) {
-  TODO(); // WEEK5-semaphore
+//  TODO(); // WEEK5-semaphore
+    proc_t *curr_proc = proc_curr();
+    usem_t *usem = proc_getusem(curr_proc, sem_id);
+    if(usem == NULL) return -1;
+    sem_p(&usem->sem);
+    return 0;
 }
 
 int sys_sem_v(int sem_id) {
-  TODO(); // WEEK5-semaphore
+//  TODO(); // WEEK5-semaphore
+    proc_t *curr_proc = proc_curr();
+    usem_t *usem = proc_getusem(curr_proc, sem_id);
+    if(usem == NULL) return -1;
+    sem_v(&usem->sem);
+    return 0;
 }
 
 int sys_sem_close(int sem_id) {
-  TODO(); // WEEK5-semaphore
+//  TODO(); // WEEK5-semaphore
+    proc_t *curr_proc = proc_curr();
+    usem_t *usem = proc_getusem(curr_proc, sem_id);
+    if(usem == NULL) return -1;
+    usem_close(usem);
+    curr_proc->usems[sem_id] = NULL;
+
+    return 0;
 }
 
 int sys_open(const char *path, int mode) {

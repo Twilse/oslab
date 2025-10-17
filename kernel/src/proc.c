@@ -20,6 +20,7 @@ void init_proc() {
   pcb[0].ctx = &(pcb[0].kstack->ctx);
 
   pcb[0].pgdir = vm_curr();
+  sem_init(&pcb[0].zombie_sem, 0);
 
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
@@ -45,6 +46,11 @@ proc_t *proc_alloc() {
       curr_pcb->pid = next_pid++;
       curr_pcb->parent = NULL;
       curr_pcb->child_num = 0;
+
+      sem_init(&curr_pcb->zombie_sem, 0);
+      for(int j = 0; j < MAX_USEM; j++){
+          curr_pcb->usems[j] = NULL;
+      }
       return curr_pcb;
     }
   }
@@ -107,6 +113,11 @@ void proc_copycurr(proc_t *proc) {
   proc->parent = curr_proc;
   curr_proc->child_num++;
 
+  for(int i = 0; i < MAX_USEM; i++){
+      if(curr_proc->usems[i] != NULL){
+          proc->usems[i] = usem_dup(curr_proc->usems[i]);
+      }
+  }
 }
 
 void proc_makezombie(proc_t *proc, int exitcode) {
@@ -122,6 +133,16 @@ void proc_makezombie(proc_t *proc, int exitcode) {
     for(int i = 0; i < PROC_NUM; i++){
         if(pcb[i].parent == proc){
             pcb[i].parent = NULL;
+        }
+    }
+    if(proc->parent != NULL){
+        sem_v(&proc->parent->zombie_sem);
+    }
+
+    for(int i = 0; i < MAX_USEM; i++){
+        usem_t *usem = proc->usems[i];
+        if(usem != NULL){
+            usem_close(usem);
         }
     }
 }
@@ -146,12 +167,19 @@ void proc_block() {
 
 int proc_allocusem(proc_t *proc) {
   // WEEK5: find a free slot in proc->usems, return its index, or -1 if none
-  TODO();
+//  TODO();
+    for(int i = 0; i < MAX_USEM; i++){
+        if(proc->usems[i] == NULL){
+            return i;
+        }
+    }
+    return -1;
 }
 
 usem_t *proc_getusem(proc_t *proc, int sem_id) {
   // WEEK5: return proc->usems[sem_id], or NULL if sem_id out of bound
-  TODO();
+//  TODO();
+    return (sem_id >= MAX_USEM || sem_id < 0) ? NULL : proc->usems[sem_id];
 }
 
 int proc_allocfile(proc_t *proc) {
