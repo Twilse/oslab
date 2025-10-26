@@ -125,7 +125,7 @@ void irq_handle(Context *ctx) {
         break;
     case EX_PF:
         vm_pgfault(get_cr2(), (int)(ctx->errcode));
-//        break;//不用break，函数不会返回。
+        break;//不用break，函数不会返回。
     case 0x81:
         schedule(ctx);
         break;

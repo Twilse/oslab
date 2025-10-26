@@ -267,11 +267,20 @@ int sys_unlink(const char *path) {
 // optional syscall
 
 void *sys_mmap() {
-  TODO();
+//  TODO();
+    PD *pg_curr = proc_curr()->pgdir;
+    for(size_t va = USR_MEM; va < VIR_MEM; va += PGSIZE){
+        if(vm_walk(pg_curr, va, 0) == NULL){//未映射
+            vm_map(pg_curr, va, PGSIZE, 7);//todo:prot=7 or other?
+            return (void *)va;
+        }
+    }
+    return NULL;
 }
 
 void sys_munmap(void *addr) {
-  TODO();
+//  TODO();
+    vm_unmap(proc_curr()->pgdir, PAGE_DOWN(addr), PGSIZE);
 }
 
 int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(void)){
@@ -291,23 +300,42 @@ int sys_kill(int pid) {
 }
 
 int sys_cv_open() {
-  TODO();
+//  TODO();
+    return sys_sem_open(0);
 }
 
 int sys_cv_wait(int cv_id, int sem_id) {
-  TODO();
+//  TODO();
+    proc_t *curr_proc = proc_curr();
+    usem_t *usem_mutex = proc_getusem(curr_proc, sem_id);
+    usem_t *usem_cv = proc_getusem(curr_proc, cv_id);
+    if(usem_mutex == NULL || usem_cv == NULL) return -1;
+    sys_sem_v(sem_id);
+    sys_sem_p(cv_id);
+    sys_sem_p(sem_id);
+    return 0;
 }
 
 int sys_cv_sig(int cv_id) {
-  TODO();
+//  TODO();
+    return sys_sem_v(cv_id);
 }
 
 int sys_cv_sigall(int cv_id) {
-  TODO();
+//  TODO();
+    proc_t *curr_proc = proc_curr();
+    usem_t *usem = proc_getusem(curr_proc, cv_id);
+    if(usem == NULL) return -1;
+
+    while(usem->sem.value < 0){
+        sem_v(&usem->sem);
+    }
+    return 0;
 }
 
 int sys_cv_close(int cv_id) {
-  TODO();
+//  TODO();
+    return sys_sem_close(cv_id);
 }
 
 int sys_pipe(int fd[2]) {

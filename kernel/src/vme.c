@@ -13,6 +13,8 @@ typedef union free_page {
 
 page_t *free_page_list;
 
+static size_t pm_ref[PHY_MEM/PGSIZE];
+
 void init_gdt() {
   static SegDesc gdt[NR_SEG];
   gdt[SEG_KCODE] = SEG32(STA_X | STA_R,   0,     0xffffffff, DPL_KERN);
@@ -67,21 +69,25 @@ void init_page() {
     curr = curr->next;
   }
   curr->next = NULL;
-}
 
-void set_page_present(page_t *page, bool set_one){//my new func, need to test
-//  uint32_t num = (((uint32_t)page) >> 12);
-  uint32_t pt_num = ADDR2DIR(page) & 0x1f;
-  uint32_t page_num = ADDR2TBL(page);
-  if(set_one){
-//    kpd.pde[pt_num].present = 1;//todo
-    kpt[pt_num].pte[page_num].present = 1;
-  }else{
-    kpt[pt_num].pte[page_num].present = 0;
-//    kpd.pde[pt_num].val = kpd.pde[pt_num].val & 0xfffffffe;
-    set_cr3(vm_curr());
+  for(int i = 0; i < PHY_MEM/PGSIZE; i++){
+    pm_ref[i] = 0;
   }
 }
+
+//void set_page_present(page_t *page, bool set_one){//my new func, need to test
+////  uint32_t num = (((uint32_t)page) >> 12);
+//  uint32_t pt_num = ADDR2DIR(page) & 0x1f;
+//  uint32_t page_num = ADDR2TBL(page);
+//  if(set_one){
+////    kpd.pde[pt_num].present = 1;//todo
+//    kpt[pt_num].pte[page_num].present = 1;
+//  }else{
+//    kpt[pt_num].pte[page_num].present = 0;
+////    kpd.pde[pt_num].val = kpd.pde[pt_num].val & 0xfffffffe;
+//    set_cr3(vm_curr());
+//  }
+//}
 
 void *kalloc() {
   // WEEK3-virtual-memory: alloc a page from kernel heap, abort when heap empty
@@ -96,7 +102,8 @@ void *kalloc() {
 //    *ptr = 0;
 //  }
   memset(res, 0, PGSIZE);
-  set_page_present(res, true);
+//  set_page_present(res, true);
+  pm_ref[(size_t)res / PGSIZE] = 1;//todo:or++
 
   return res;
 }
@@ -106,6 +113,9 @@ void kfree(void *ptr) {
   // you can just do nothing :)
   // TODO();
   page_t *free_page = (page_t *)PAGE_DOWN(ptr);
+
+  if((--pm_ref[(size_t)free_page / PGSIZE]) > 0) return;
+
   free_page->next = free_page_list;
   free_page_list = free_page;
 //  set_page_present(free_page, false);
@@ -313,6 +323,7 @@ void vm_map(PD *pgdir, size_t va, size_t len, int prot) {
     }
     /* kalloc 返回的指针在 identity 环境下可直接作为物理地址写入 PTE */
     pte->val = MAKE_PTE((uintptr_t)pp, prot);
+    pte->cow = pte->read_write;
   }
 }
 
@@ -351,21 +362,72 @@ void vm_copycurr(PD *pgdir) {
   // WEEK4-process-api: copy memory mapped in curr pd to pgdir
 //  TODO();
     PD *curr = vm_curr();
+//    for(size_t va = PHY_MEM; va < USR_MEM; va += PGSIZE){
+//        PTE *pte = vm_walkpte(curr, va, 0);
+//        if(pte == NULL || ((pte->val & PTE_P) == 0)) continue;
+//        int prot = (int)(pte->val & 0x7);
+//        vm_map(pgdir, va, PGSIZE, prot);
+//        void *pa_curr = PTE2PG(*pte);
+//
+//        void *pa_pgdir = vm_walk(pgdir, va, prot);
+//
+//        memcpy(pa_pgdir, pa_curr, PGSIZE);
+//
+//    }
+
     for(size_t va = PHY_MEM; va < USR_MEM; va += PGSIZE){
         PTE *pte = vm_walkpte(curr, va, 0);
         if(pte == NULL || ((pte->val & PTE_P) == 0)) continue;
         int prot = (int)(pte->val & 0x7);
-        vm_map(pgdir, va, PGSIZE, prot);
-        void *pa_curr = PTE2PG(*pte);
+        pte->val &= ~PTE_W;
 
-        void *pa_pgdir = vm_walk(pgdir, va, prot);
+        PTE *new_pte = vm_walkpte(pgdir, va, prot);
+        if(new_pte == NULL) panic("error: no more phy mem");
+        new_pte->val = pte->val;
 
-        memcpy(pa_pgdir, pa_curr, PGSIZE);
+        uintptr_t pa = pte->val & PAGE_ADDR_MASK;
+        pm_ref[pa / PGSIZE]++;
 
+    }
+
+    /* 遍历共享内存区：USR_MEM ~ VIR_MEM */
+    for (size_t va = USR_MEM; va < VIR_MEM; va += PGSIZE) {
+        PTE *pte_old = vm_walkpte(curr, va, 0);
+        if (pte_old == NULL) continue;
+        if (!(pte_old->val & PTE_P)) continue;
+
+        /* 当前父进程在 va 有映射 */
+        uintptr_t pa = (uintptr_t)(pte_old->val & PAGE_ADDR_MASK);
+        size_t idx = pa / PGSIZE;
+        assert(pm_ref[idx] > 0);//判断父进程已经使用了该页
+        pm_ref[idx]++;
+
+        /* 在子进程中建立相同映射 */
+        PTE *pte_new = vm_walkpte(pgdir, va, (int)pte_old->val & 0x7 /* prot bits */);
+        assert(pte_new != NULL);
+        /* 直接设置 PTE 指向同一物理页 */
+        pte_new->val = MAKE_PTE(pa, pte_old->val & 0x7);
     }
 }
 
 void vm_pgfault(size_t va, int errcode) {
+  PD *pg_curr = vm_curr();
+  PTE *pte = vm_walkpte(pg_curr, va, 0);
+  if((errcode & 0x2) && (pte != NULL && pte->present != 0) && pte->cow == 1 && pte->read_write == 0){
+    pte->read_write = 1;
+    uintptr_t pa = pte->val & PAGE_ADDR_MASK;
+    if(pm_ref[pa / PGSIZE] > 1){
+      page_t *new_pa = kalloc();
+      memcpy(new_pa, (void *)pa, PGSIZE);
+      pte->val = (pte->val & (~PAGE_ADDR_MASK)) | ((uintptr_t)new_pa & PAGE_ADDR_MASK);
+    }
+
+    uint32_t pde_idx = ADDR2DIR(va);
+    pg_curr->pde[pde_idx].val |= PTE_W;
+
+    set_cr3(vm_curr());
+    return;
+  }
   printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
   panic("pgfault");
 }
