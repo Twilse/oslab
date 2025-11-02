@@ -74,7 +74,34 @@ void init_user_and_go() {
 
 //    while (1) proc_yield();
 //    sti();
-    while (1) sti();
+//    while (1) sti();
+// WEEK7-thread: kernel free all isolated processes or detached threads
+    proc_t *kernel = proc_curr();
+// infinit loop
+    while(1){
+        proc_t *proc_child;
+        // Don't use zombie_sem cause there should always be one process being runnable.
+        cli(); // close interrupt first
+        while(!(proc_child=proc_findzombie(kernel))){
+            sti();
+            proc_yield();
+        }
+
+        // some process
+        size_t pid = proc_child->pid;
+        size_t tgid = proc_child->tgid;
+
+        if(pid != tgid){//线程
+            thread_free(proc_child);
+        }else{
+            proc_free(proc_child);
+        }
+
+        kernel->child_num--;
+
+
+    }
+
 
 
 }

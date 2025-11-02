@@ -22,6 +22,18 @@ void init_proc() {
   pcb[0].pgdir = vm_curr();
   sem_init(&pcb[0].zombie_sem, 0);
 
+  //week7
+  pcb[0].pid = 0;
+  pcb[0].tgid = 0;
+  pcb[0].group_leader = &pcb[0];
+  pcb[0].thread_num = 1;
+  pcb[0].thread_group = NULL;
+
+  pcb[0].joinable = 1;
+  pcb[0].detached = 0;
+  sem_init(&pcb[0].join_sem, 0);
+  pcb[0].child_num = 0;
+
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -51,6 +63,17 @@ proc_t *proc_alloc() {
       for(int j = 0; j < MAX_USEM; j++){
           curr_pcb->usems[j] = NULL;
       }
+
+      //week7
+      curr_pcb->tgid = curr_pcb->pid;
+      curr_pcb->thread_num = 1;
+      curr_pcb->group_leader = curr_pcb;
+      curr_pcb->thread_group = NULL;
+
+      curr_pcb->joinable = 1;
+      curr_pcb->detached = 0;
+      sem_init(&curr_pcb->join_sem, 0);
+
       return curr_pcb;
     }
   }
@@ -106,16 +129,17 @@ void proc_copycurr(proc_t *proc) {
   // Lab3-2: dup cwd
   // TODO();
   proc_t *curr_proc = proc_curr();
+  proc_t *curr_proc_leader = proc_curr()->group_leader;
   vm_copycurr(proc->pgdir);
-  proc->brk = curr_proc->brk;
-  proc->kstack->ctx = curr_proc->kstack->ctx;
+  proc->brk = curr_proc_leader->brk;
+  proc->kstack->ctx = curr_proc->kstack->ctx;//注：进程上下文需要是当前正在运行的线程的，不是主线程的
   proc->ctx->eax = 0;
-  proc->parent = curr_proc;
-  curr_proc->child_num++;
+  proc->parent = curr_proc_leader;//parent是主进程
+  curr_proc_leader->child_num++;
 
   for(int i = 0; i < MAX_USEM; i++){
-      if(curr_proc->usems[i] != NULL){
-          proc->usems[i] = usem_dup(curr_proc->usems[i]);
+      if(curr_proc_leader->usems[i] != NULL){
+          proc->usems[i] = usem_dup(curr_proc_leader->usems[i]);
       }
   }
 }
@@ -132,7 +156,9 @@ void proc_makezombie(proc_t *proc, int exitcode) {
     proc->exit_code = exitcode;
     for(int i = 0; i < PROC_NUM; i++){
         if(pcb[i].parent == proc){
-            pcb[i].parent = NULL;
+//            pcb[i].parent = NULL;
+            //week7, 对子进程调用proc_set_kernel_parent
+            proc_set_kernel_parent(&pcb[i]);
         }
     }
     if(proc->parent != NULL){
@@ -145,6 +171,7 @@ void proc_makezombie(proc_t *proc, int exitcode) {
             usem_close(usem);
         }
     }
+    sem_v(&proc->join_sem);//week7
 }
 
 proc_t *proc_findzombie(proc_t *proc) {
@@ -168,8 +195,10 @@ void proc_block() {
 int proc_allocusem(proc_t *proc) {
   // WEEK5: find a free slot in proc->usems, return its index, or -1 if none
 //  TODO();
+    proc_t *main_thread = proc->group_leader;
+
     for(int i = 0; i < MAX_USEM; i++){
-        if(proc->usems[i] == NULL){
+        if(main_thread->usems[i] == NULL){
             return i;
         }
     }
@@ -179,7 +208,8 @@ int proc_allocusem(proc_t *proc) {
 usem_t *proc_getusem(proc_t *proc, int sem_id) {
   // WEEK5: return proc->usems[sem_id], or NULL if sem_id out of bound
 //  TODO();
-    return (sem_id >= MAX_USEM || sem_id < 0) ? NULL : proc->usems[sem_id];
+//    return (sem_id >= MAX_USEM || sem_id < 0) ? NULL : proc->usems[sem_id];
+    return (sem_id >= MAX_USEM || sem_id < 0) ? NULL : proc->group_leader->usems[sem_id];
 }
 
 int proc_allocfile(proc_t *proc) {
@@ -202,4 +232,44 @@ void schedule(Context *ctx) {
   proc_t *new_proc = &pcb[ready_proc];
   proc_run(new_proc);
 
+}
+
+void thread_free(proc_t *thread){
+    thread->status = UNUSED;
+    thread->pgdir = NULL;
+    thread->kstack = NULL;
+    thread->ctx = NULL;
+    thread->pid = -1;
+    thread->brk = 0;
+
+    thread->tgid = -1;
+    thread->group_leader = NULL;
+    thread->thread_group = NULL;
+    thread->thread_num = 0;
+}
+
+int thread_detach(int tid){
+    for(int i = 0; i < PROC_NUM; i++){
+        if(pcb[i].pid == tid){
+            pcb[i].detached = 1;
+            pcb[i].joinable = 0;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+void proc_set_kernel_parent(proc_t *proc){
+    if(proc == NULL) return;
+    proc->parent = &pcb[0];
+    pcb[0].child_num++;
+}
+
+proc_t *pid2proc(int pid){
+    for(int i = 0; i < PROC_NUM; i++){
+        if(pcb[i].pid == pid){
+            return &pcb[i];
+        }
+    }
+    return NULL;
 }

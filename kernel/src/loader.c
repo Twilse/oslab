@@ -147,16 +147,6 @@ uint32_t load_arg(PD *pgdir, char *const argv[]) {
 }
 
 int load_user(PD *pgdir, Context *ctx, const char *name, char *const argv[]) {
-//debug
-//    printf("load_user: starting to load %s\n", name);
-//
-//    // 打印参数
-//    if (argv) {
-//        for (int i = 0; argv[i]; i++) {
-//            printf("load_user: argv[%d] = %s\n", i, argv[i]);
-//        }
-//    }
-    //end
   size_t eip = load_elf(pgdir, name);
   if (eip == -1) return -1;
   ctx->cs = USEL(SEG_UCODE);

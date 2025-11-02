@@ -42,7 +42,8 @@ int sys_read(int fd, void *buf, size_t count) {
 int sys_brk(void *addr) {
   // TODO: WEEK3-virtual-memory
    proc_t * proc = proc_curr();// uncomment me in WEEK3-virtual-memory
-  size_t brk = proc->brk; // rewrite me
+//  size_t brk = proc->brk; // rewrite me
+  size_t brk = proc->group_leader->brk;//week7
   size_t new_brk = PAGE_UP(addr); // rewrite me
   if (brk == 0) {
     proc_curr()->brk = new_brk; // uncomment me in WEEK3-virtual-memory
@@ -69,7 +70,7 @@ void sys_sleep(int ticks) {
       proc_yield(); // change to me in WEEK4-process-api
     // thread_yield();
   }
-  return;
+//  return;
 }
 
 int sys_exec(const char *path, char *const argv[]) {
@@ -85,10 +86,15 @@ int sys_exec(const char *path, char *const argv[]) {
 //  }
 //  irq_iret(proc->ctx);
 
-//    Log("start sys_exec");
-
   proc_t *proc = proc_curr();
   if (!proc) return -1;
+
+  if(proc->tgid != proc->pid){
+      kstack_t *curr_kstack = proc->kstack;
+      proc->kstack = proc->group_leader->kstack;
+      proc->group_leader->kstack = curr_kstack;
+      proc = proc->group_leader;
+  }
 
   /* 1) 分配新的页目录 */
   PD *pd_new = vm_alloc();
@@ -100,7 +106,6 @@ int sys_exec(const char *path, char *const argv[]) {
   /* load_user 的签名在你的代码里可能是 (PD*, ctx, name, argv) */
   if (load_user(pd_new, proc->ctx, path, argv) != 0) {
     /* 加载失败：回收新分配的页目录（如果实现了 vm_teardown） */
-//    Log("load failed");
     vm_teardown(pd_new);//todo
     return -1;
   }
@@ -109,16 +114,11 @@ int sys_exec(const char *path, char *const argv[]) {
   PD *old_pd = proc->pgdir;
   proc->pgdir = pd_new;
 
-  //debug
-//    Log("sys_exec: pd_new=%p old_pd=%p", pd_new, old_pd);
-//    Log("sys_exec: about to set_cr3(pd_new)");
 
   /* 切换 CR3 使新页表生效（会刷新 TLB） */
   set_cr3(pd_new);
 
-//    Log("sys_exec: set_cr3 done, current CR3=%p", get_cr3());
 ///* before teardown */
-//    Log("sys_exec: about to vm_teardown(old_pd=%p)", old_pd);
   /* 4) 更新当前进程内核栈在 TSS 中的值（每进程独立内核栈） */
   set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);
   if (old_pd && old_pd != pd_new) {
@@ -126,6 +126,19 @@ int sys_exec(const char *path, char *const argv[]) {
 //      Log("sys_exec: vm_teardown(old_pd) done");
 
   }
+
+  //销毁除了主线程以外的线程，并重置thread_group与thread_num的值
+  proc_t *thread = proc->thread_group;
+  while(thread != NULL){
+    proc_t *next = thread->thread_group;
+    thread_free(thread);
+    thread = next;
+    }
+
+  proc->thread_group = NULL;
+  proc->thread_num = 1;
+
+  proc_run(proc);
 
 //    Log("exec success");
   irq_iret(proc->ctx);
@@ -137,11 +150,15 @@ int sys_getpid() {
 //  TODO(); // WEEK3-virtual-memory
   proc_t *curr_proc = proc_curr();
   if (!curr_proc) return -1;
-  return (int)curr_proc->pid;
+//  return (int)curr_proc->pid;
+  return (int)curr_proc->tgid;
 }
 
 int sys_gettid() {
-  TODO(); // Lab2-1
+//  TODO(); // Lab2-1
+  proc_t *curr_proc = proc_curr();
+  if (!curr_proc) return -1;
+  return (int)curr_proc->pid;
 }
 
 void sys_yield() {
@@ -157,14 +174,55 @@ int sys_fork() {
     return (int)new_proc->pid;
 }
 
+void sys_exit_group(int status);
 void sys_exit(int status) {
-  TODO();
+//  TODO();
+  proc_t *curr_proc = proc_curr();
+  if(curr_proc->tgid != curr_proc->pid){//非主线程
+      proc_t *leader = curr_proc->group_leader;
+      if(curr_proc->detached == 1){
+          proc_t *prev = leader;
+          proc_t *thread = prev->thread_group;
+
+          while(thread != NULL){
+              if(thread == curr_proc){
+                  prev->thread_group = thread->thread_group;
+                  break;
+              }
+              prev = thread;
+              thread = thread->thread_group;
+          }
+
+          proc_set_kernel_parent(curr_proc);
+      }
+      leader->thread_num--;
+      proc_makezombie(curr_proc, status);
+      INT(0x81);
+  }else{
+      while(curr_proc->thread_num > 1){ // cv-like operation
+          proc_yield();
+      }
+
+      assert(curr_proc->thread_num <= 1);
+
+      sys_exit_group(status);
+  }
 }
 
 void sys_exit_group(int status) {
 //  TODO();
   // WEEK4 process api
-  proc_t *curr_proc = proc_curr();
+//  proc_t *curr_proc = proc_curr();
+  proc_t *curr_proc = proc_curr()->group_leader;//week7
+
+  proc_t *thread = curr_proc->thread_group;
+  while(thread != NULL){
+      proc_t *next = thread->thread_group;
+      thread_free(thread);
+      thread = next;
+  }
+
+
   proc_makezombie(curr_proc, status);
   INT(0x81);
   assert(0);
@@ -173,7 +231,7 @@ void sys_exit_group(int status) {
 
 int sys_wait(int *status) {
 //  TODO(); // WEEK4 process api
-  proc_t *curr_proc = proc_curr();
+  proc_t *curr_proc = proc_curr()->group_leader;//week7 之前直接在proc_curr()上操作，现在需要在proc_curr()->group_leader上操作。
   if(curr_proc->child_num == 0) return -1;
 //  proc_t *zombie = proc_findzombie(curr_proc);
 //  while(zombie == NULL){
@@ -194,7 +252,8 @@ int sys_wait(int *status) {
 
 int sys_sem_open(int value) {
 //  TODO(); // WEEK5-semaphore
-    proc_t *curr_proc = proc_curr();
+//    proc_t *curr_proc = proc_curr();
+    proc_t *curr_proc = proc_curr()->group_leader;
     int new_usem_idx = proc_allocusem(curr_proc);
     if(new_usem_idx < 0){
         return -1;
@@ -209,7 +268,8 @@ int sys_sem_open(int value) {
 
 int sys_sem_p(int sem_id) {
 //  TODO(); // WEEK5-semaphore
-    proc_t *curr_proc = proc_curr();
+//    proc_t *curr_proc = proc_curr();
+    proc_t *curr_proc = proc_curr()->group_leader;
     usem_t *usem = proc_getusem(curr_proc, sem_id);
     if(usem == NULL) return -1;
     sem_p(&usem->sem);
@@ -218,7 +278,8 @@ int sys_sem_p(int sem_id) {
 
 int sys_sem_v(int sem_id) {
 //  TODO(); // WEEK5-semaphore
-    proc_t *curr_proc = proc_curr();
+//    proc_t *curr_proc = proc_curr();
+    proc_t *curr_proc = proc_curr()->group_leader;
     usem_t *usem = proc_getusem(curr_proc, sem_id);
     if(usem == NULL) return -1;
     sem_v(&usem->sem);
@@ -227,7 +288,8 @@ int sys_sem_v(int sem_id) {
 
 int sys_sem_close(int sem_id) {
 //  TODO(); // WEEK5-semaphore
-    proc_t *curr_proc = proc_curr();
+//    proc_t *curr_proc = proc_curr();
+    proc_t *curr_proc = proc_curr()->group_leader;
     usem_t *usem = proc_getusem(curr_proc, sem_id);
     if(usem == NULL) return -1;
     usem_close(usem);
@@ -284,19 +346,82 @@ void sys_munmap(void *addr) {
 }
 
 int sys_clone(int (*entry)(void*), void *stack, void *arg, void (*ret_entry)(void)){
-  TODO();
+//  TODO();
+    proc_t *new_thread = proc_alloc();
+    proc_t *curr_proc = proc_curr();
+    proc_t *main_thread = curr_proc->group_leader;
+    if(new_thread == NULL) return -1;
+    new_thread->tgid = curr_proc->tgid;
+    new_thread->group_leader = main_thread;
+
+    proc_t *thread = main_thread;
+    while (thread->thread_group != NULL) thread = thread->thread_group;//todo
+    thread->thread_group = new_thread;
+    new_thread->thread_group = NULL;
+
+    new_thread->parent = NULL;
+    main_thread->thread_num++;
+
+    vm_teardown(new_thread->pgdir);
+    new_thread->pgdir = main_thread->pgdir;
+
+    char *stack_top = stack;
+    stack_top -= 4 /*todo (sizeof arg)*/;
+    *(size_t*)stack_top = (size_t)arg;
+    stack_top -= (sizeof ret_entry);
+    *(size_t*)stack_top = (size_t)ret_entry;
+
+    Context *ctx = new_thread->ctx;
+    ctx->eip = (uint32_t)entry;
+    ctx->esp = (uint32_t)stack_top;
+
+    ctx->cs = USEL(SEG_UCODE);
+    ctx->ds = USEL(SEG_UDATA);
+    ctx->ss = USEL(SEG_UDATA);
+    ctx->eflags = 0x202;
+
+    proc_addready(new_thread);
+    return (int)new_thread->pid;
+
 }
 
 int sys_join(int tid, void **retval) {
-  TODO();
+//  TODO();
+    proc_t *thread = pid2proc(tid);
+    if(thread == NULL) return -1;
+    proc_t *curr = proc_curr();
+
+    if(curr == thread || thread->joinable != 1) return 3;//3: ESRCH 意思是传入的线程ID不存在，查无此线程。
+    thread->joinable = 0;
+    sem_p(&thread->join_sem);
+    if(retval != NULL){
+        *retval = (void *)thread->exit_code;
+    }
+    return 0;
 }
 
 int sys_detach(int tid) {
-  TODO();
+//  TODO();
+    return thread_detach(tid);
 }
 
 int sys_kill(int pid) {
-  TODO();
+//  TODO();
+    proc_t *proc = pid2proc(pid);
+    if(proc == NULL || proc->pid != proc->tgid){
+        return -1;
+    }
+    proc_t *thread = proc->thread_group;
+    while(thread != NULL){
+        proc_t *next = thread->thread_group;
+        thread_free(thread);
+        thread = next;
+    }
+    proc_makezombie(proc, 9);//与Linux对齐，被kill的进程返回值是9。
+    if(proc == proc_curr()){
+        INT(0x81);
+    }
+    return 0;
 }
 
 int sys_cv_open() {
