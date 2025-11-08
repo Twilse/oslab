@@ -405,21 +405,55 @@ int sys_detach(int tid) {
     return thread_detach(tid);
 }
 
-int sys_kill(int pid) {
+//int sys_kill(int pid) {
+////  TODO();
+//    proc_t *proc = pid2proc(pid);
+//    if(proc == NULL || proc->pid != proc->tgid){
+//        return -1;
+//    }
+//    proc_t *thread = proc->thread_group;
+//    while(thread != NULL){
+//        proc_t *next = thread->thread_group;
+//        thread_free(thread);
+//        thread = next;
+//    }
+//    proc_makezombie(proc, 9);//与Linux对齐，被kill的进程返回值是9。
+//    if(proc == proc_curr()){
+//        INT(0x81);
+//    }
+//    return 0;
+//}
+
+int sys_kill(int pid, int signo) {
 //  TODO();
     proc_t *proc = pid2proc(pid);
-    if(proc == NULL || proc->pid != proc->tgid){
-        return -1;
+    if(proc == NULL){
+        return 3;//和Linux中的ESRCH对齐
     }
-    proc_t *thread = proc->thread_group;
-    while(thread != NULL){
-        proc_t *next = thread->thread_group;
-        thread_free(thread);
-        thread = next;
+    if(signo < 0 || signo >= SIGNAL_NUM){
+        return 22;//与Linux中的EINVAL相同，意思是Invalid signal。
     }
-    proc_makezombie(proc, 9);//与Linux对齐，被kill的进程返回值是9。
-    if(proc == proc_curr()){
-        INT(0x81);
+
+    switch (signo) {
+        case SIGSTOP:
+        case SIGCONT:
+        case SIGKILL:
+            proc->sigaction[signo](signo, proc);
+            break;
+        default:
+        {
+            list_t *start = &proc->sigpending_queue;
+            bool has_sig = false;
+            for(list_t *curr_node = start->prev; curr_node != start && curr_node != NULL; curr_node = curr_node->prev){
+                if((int)curr_node->ptr == signo) {
+                    has_sig = true;
+                    break;
+                }
+            }
+            if(has_sig) break;
+            list_enqueue(&proc->sigpending_queue, (void *)signo);
+            break;
+        }
     }
     return 0;
 }
@@ -479,6 +513,43 @@ int sys_symlink(const char *oldpath, const char *newpath) {
   TODO();
 }
 
+int sys_sigaction(int signo, const void *act, void **oldact){
+    // WEEK8-signal: set new signal action handler
+//    TODO();
+    if(signo < 0 || signo >= SIGNAL_NUM){
+        return 22;//与Linux中的EINVAL相同，意思是Invalid signal。
+    }
+    proc_t *proc = proc_curr();
+    if(oldact != NULL){
+        *oldact = proc->sigaction[signo];
+    }
+    proc->sigaction[signo] = act;
+    return 0;
+}
+
+int sys_sigprocmask(int how, const int set, int *oldset){
+    // WEEK8-signal: set new signal action handler
+//    TODO();
+    proc_t *proc = proc_curr();
+    if(oldset != NULL){
+        *oldset = proc->sigblocked;
+    }
+    switch (how) {
+        case SIG_BLOCK:
+            proc->sigblocked |= set;
+            break;
+        case SIG_UNBLOCK:
+            proc->sigblocked &= (~set);
+            break;
+        case SIG_SETMASK:
+            proc->sigblocked = set;
+            break;
+        default:
+            break;
+    }
+    return 0;
+}
+
 void *syscall_handle[NR_SYS] = {
   [SYS_write] = sys_write,
   [SYS_read] = sys_read,
@@ -518,6 +589,8 @@ void *syscall_handle[NR_SYS] = {
   [SYS_mkfifo] = sys_mkfifo,
   [SYS_link] = sys_link,
   [SYS_symlink] = sys_symlink,
+  [SYS_sigaction] = sys_sigaction,
+  [SYS_sigprocmask] = sys_sigprocmask,
   // [SYS_spinlock_open] = sys_spinlock_open,
   // [SYS_spinlock_acquire] = sys_spinlock_acquire,
   // [SYS_spinlock_release] = sys_spinlock_release,

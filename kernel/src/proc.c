@@ -34,6 +34,12 @@ void init_proc() {
   sem_init(&pcb[0].join_sem, 0);
   pcb[0].child_num = 0;
 
+  pcb[0].sigblocked = 0;
+  for(int i = 0; i < SIGNAL_NUM; i++){
+      pcb[0].sigaction[i] = handle_signal;
+  }
+  list_init(&pcb[0].sigpending_queue);
+
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
@@ -74,6 +80,13 @@ proc_t *proc_alloc() {
       curr_pcb->detached = 0;
       sem_init(&curr_pcb->join_sem, 0);
 
+      //week8
+      curr_pcb->sigblocked = 0;
+      for(int j = 0; j < SIGNAL_NUM; j++){
+          curr_pcb->sigaction[j] = handle_signal;
+      }
+      list_init(&curr_pcb->sigpending_queue);
+
       return curr_pcb;
     }
   }
@@ -93,6 +106,12 @@ void proc_free(proc_t *proc) {
     proc->pid = -1;
     proc->brk = 0;
 
+    //week8
+    proc->sigblocked = 0;
+    for(int i = 0; i < SIGNAL_NUM; i++){
+        proc->sigaction[i] = NULL;
+    }
+
 }
 
 proc_t *proc_curr() {
@@ -106,6 +125,7 @@ void proc_run(proc_t *proc) {
 //  ((void(*)())curr->entry)();
   set_cr3(proc->pgdir);
   set_tss(KSEL(SEG_KDATA), (uint32_t)STACK_TOP(proc->kstack));
+  do_signal(proc);
   irq_iret(proc->ctx);
 
 }
@@ -246,6 +266,12 @@ void thread_free(proc_t *thread){
     thread->group_leader = NULL;
     thread->thread_group = NULL;
     thread->thread_num = 0;
+
+    //week8
+    thread->sigblocked = 0;
+    for(int i = 0; i < SIGNAL_NUM; i++){
+        thread->sigaction[i] = NULL;
+    }
 }
 
 int thread_detach(int tid){
@@ -273,3 +299,73 @@ proc_t *pid2proc(int pid){
     }
     return NULL;
 }
+
+void do_signal(proc_t *proc){
+    list_t *sig_list = &proc->sigpending_queue;
+    if(list_empty(sig_list)) return;
+
+    for(list_t *curr_sig = sig_list->prev; curr_sig != sig_list && curr_sig != NULL; curr_sig = curr_sig->prev){
+        int signo = (int)curr_sig->ptr;
+        if((1 << signo) & proc->sigblocked) continue;
+        proc->sigaction[signo](signo, proc);
+        curr_sig->ptr = 0;
+        list_remove(sig_list, curr_sig);
+        return;
+    }
+
+}
+
+void handle_signal(int signo, proc_t *proc) {
+    // WEEK8-signal
+    assert(signo >= 0 && signo < SIGNAL_NUM);
+    switch (signo) {
+        case SIGSTOP:
+            // Handle SIGHUP logic
+//            TODO();
+            proc->status = BLOCKED;
+            if(proc_curr() == proc){
+                INT(0x81);
+            }
+            break;
+
+        case SIGCONT:
+            // TODO: Implement SIGCONT logic here
+//            TODO();
+            proc->status = READY;
+            break;
+
+        case SIGKILL:
+            // Handle SIGKILL signal
+//            TODO();
+        {
+            if(proc == NULL){
+                return;
+            }
+            proc_t *thread = proc->thread_group;
+            while(thread != NULL){
+                proc_t *next = thread->thread_group;
+                thread_free(thread);
+                thread = next;
+            }
+            proc_makezombie(proc, 9);//与Linux对齐，被kill的进程返回值是9。
+            if(proc == proc_curr()){
+                INT(0x81);
+            }
+        }
+            break;
+
+        case SIGUSR1:
+            printf("Signal SIGUSR1 in proc %d is not defined.\n", proc_curr()->tgid);
+            break;
+
+        case SIGUSR2:
+            printf("Signal SIGUSR2 in proc %d is not defined.\n", proc_curr()->tgid);
+            break;
+
+        default:
+            printf("Received an invalid signal number: %d\n", signo);
+            panic("Signal error");
+            break;
+    }
+}
+
