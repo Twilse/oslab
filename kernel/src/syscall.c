@@ -31,12 +31,20 @@ void do_syscall(Context *ctx) {
 
 int sys_write(int fd, const void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
-  return serial_write(buf, count);
+  proc_t *curr_thread = proc_curr();
+  file_t *file = proc_getfile(curr_thread, fd);
+  if(file == NULL) return -1;
+  return fwrite(file, buf, count);
+//  return serial_write(buf, count);
 }
 
 int sys_read(int fd, void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
-  return serial_read(buf, count);
+    proc_t *curr_thread = proc_curr();
+    file_t *file = proc_getfile(curr_thread, fd);
+    if(file == NULL) return -1;
+    return fread(file, buf, count);
+//  return serial_read(buf, count);
 }
 
 int sys_brk(void *addr) {
@@ -299,23 +307,68 @@ int sys_sem_close(int sem_id) {
 }
 
 int sys_open(const char *path, int mode) {
-  TODO(); // Lab3-1
+//  TODO(); // Lab3-1
+    proc_t *curr_proc = proc_curr();
+    proc_t *curr_proc_leader = curr_proc->group_leader;
+    int fd = proc_allocfile(curr_proc);
+    if(fd < 0) return -1;
+    file_t *file = fopen(path, mode);
+    if(file == NULL) return -1;
+    curr_proc_leader->files[fd] = file;
+    return fd;
 }
 
 int sys_close(int fd) {
-  TODO(); // Lab3-1
+//  TODO(); // Lab3-1
+    proc_t *curr_thread = proc_curr();
+    file_t *file = proc_getfile(curr_thread, fd);
+    if(file == NULL) return -1;
+    fclose(file);
+    curr_thread->group_leader->files[fd] = NULL;
+    return 0;
 }
 
 int sys_dup(int fd) {
-  TODO(); // Lab3-1
+//  TODO(); // Lab3-1
+    proc_t *curr_thread = proc_curr();
+    proc_t *curr_thread_leader = curr_thread->group_leader;
+    int new_fd = proc_allocfile(curr_thread);
+    file_t *file = proc_getfile(curr_thread, fd);
+    if(new_fd < 0 || file == NULL) return -1;
+    curr_thread_leader->files[new_fd] = fdup(file);
+    return new_fd;
 }
 
 uint32_t sys_lseek(int fd, uint32_t off, int whence) {
-  TODO(); // Lab3-1
+//  TODO(); // Lab3-1
+    proc_t *curr_thread = proc_curr();
+    file_t *file = proc_getfile(curr_thread, fd);
+    if(file == NULL) return -1;
+    return fseek(file, off, whence);
 }
 
 int sys_fstat(int fd, struct stat *st) {
-  TODO(); // Lab3-1
+//  TODO(); // Lab3-1
+    proc_t *curr_thread = proc_curr();
+    file_t *file = proc_getfile(curr_thread, fd);
+    if(file == NULL) return -1;
+    switch (file->type) {
+        case TYPE_FILE:{
+            inode_t *inode = file->inode;
+            st->type = itype(inode);
+            st->size = isize(inode);
+            st->node = ino(inode);
+            return 0;
+        }
+        case TYPE_DEV:{
+            st->type = TYPE_DEV;
+            st->size = 0;
+            st->node = 0;
+            return 0;
+        }
+        default:
+            return -1;
+    }
 }
 
 int sys_chdir(const char *path) {
