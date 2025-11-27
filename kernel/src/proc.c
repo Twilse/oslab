@@ -110,7 +110,7 @@ void proc_free(proc_t *proc) {
 //  TODO();
 
     proc->status = UNUSED;
-    vm_teardown(proc->pgdir);
+    vm_teardown(proc->pgdir);//todo week10:删了这里可以过rmtest
     proc->pgdir = NULL;
     proc->kstack = NULL;
     proc->ctx = NULL;

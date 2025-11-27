@@ -130,7 +130,7 @@ int sys_exec(const char *path, char *const argv[]) {
   /* 4) 更新当前进程内核栈在 TSS 中的值（每进程独立内核栈） */
   set_tss(KSEL(SEG_KDATA), (uint32_t)proc->kstack + PGSIZE);
   if (old_pd && old_pd != pd_new) {
-    vm_teardown(old_pd);//todo
+    vm_teardown(old_pd);//todo week10:这里的vm_teardown有问题，删了能过除了rmtest的所有
 //      Log("sys_exec: vm_teardown(old_pd) done");
 
   }
