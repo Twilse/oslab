@@ -372,7 +372,17 @@ int sys_fstat(int fd, struct stat *st) {
 }
 
 int sys_chdir(const char *path) {
-  TODO(); // Lab3-2
+//  TODO(); // Lab3-2
+    proc_t *curr_proc_leader = proc_curr()->group_leader;
+    inode_t *file = iopen(path, TYPE_NONE);
+    if(file == NULL) return -1;
+    if(itype(file) != TYPE_DIR){
+        iclose(file);
+        return -1;
+    }
+    if(curr_proc_leader->cwd != NULL) iclose(curr_proc_leader->cwd);
+    curr_proc_leader->cwd = file;
+    return 0;
 }
 
 int sys_unlink(const char *path) {

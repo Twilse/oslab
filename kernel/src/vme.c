@@ -153,7 +153,7 @@ void vm_teardown(PD *pgdir) {
   // WEEK3-virtual-memory: free all pages mapping above PHY_MEM in pgdir, then free itself
   // you can just do nothing :)
   //TODO();
-//  return;
+  return;
   if (pgdir == NULL) return;
 
   int kernel_pde_count = PHY_MEM / PT_SIZE;
@@ -165,6 +165,12 @@ void vm_teardown(PD *pgdir) {
     if ((pde->val & PTE_P) == 0) continue; /* 无页表 */
 
     PT *pt = (PT *)(pde->val & page_addr_mask);
+
+    if (pt == NULL) {
+        pde->present = 0;  // 清除这个无效的PDE
+        continue;
+    }
+
     uintptr_t pt_pa = (uintptr_t)pt;
     bool pt_is_alloced = (pt_pa >= ((uintptr_t)KER_MEM));
 
@@ -412,8 +418,9 @@ void vm_copycurr(PD *pgdir) {
 
 void vm_pgfault(size_t va, int errcode) {
   PD *pg_curr = vm_curr();
+  if(!(errcode & 0x2)) goto bad;
   PTE *pte = vm_walkpte(pg_curr, va, 0);
-  if((errcode & 0x2) && (pte != NULL && pte->present != 0) && pte->cow == 1 && pte->read_write == 0){
+  if(/*(errcode & 0x2) &&*/ (pte != NULL && pte->present != 0) && pte->cow == 1 && pte->read_write == 0){
     pte->read_write = 1;
     uintptr_t pa = pte->val & PAGE_ADDR_MASK;
     if(pm_ref[pa / PGSIZE] > 1){
@@ -428,6 +435,7 @@ void vm_pgfault(size_t va, int errcode) {
     set_cr3(vm_curr());
     return;
   }
+bad:
   printf("pagefault @ 0x%p, errcode = %d\n", va, errcode);
   panic("pgfault");
 }

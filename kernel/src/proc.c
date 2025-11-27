@@ -43,6 +43,10 @@ void init_proc() {
   // Lab2-1, set status and pgdir
   // Lab2-4, init zombie_sem
   // Lab3-2, set cwd
+
+  //week10
+  pcb[0].cwd = iopen("/", TYPE_NONE);
+
 }
 
 proc_t *proc_alloc() {
@@ -90,6 +94,9 @@ proc_t *proc_alloc() {
       for(int j = 0; j < MAX_UFILE; j++){
           curr_pcb->files[j] = NULL;
       }
+
+      //week10
+      curr_pcb->cwd = NULL;
 
       return curr_pcb;
     }
@@ -175,6 +182,8 @@ void proc_copycurr(proc_t *proc) {
           proc->files[i] = NULL;
       }
   }
+
+  proc->cwd = idup(curr_proc_leader->cwd);
 }
 
 void proc_makezombie(proc_t *proc, int exitcode) {
@@ -211,6 +220,8 @@ void proc_makezombie(proc_t *proc, int exitcode) {
             fclose(file);
         }
     }
+
+    if(proc->cwd != NULL) iclose(proc->cwd);
 
     sem_v(&proc->join_sem);//week7
 }

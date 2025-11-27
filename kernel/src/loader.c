@@ -47,7 +47,7 @@ uint32_t load_elf(PD *pgdir, const char *name) {
       vm_map(pgdir, start, len, prot);
     }
   }
-  
+
   // TODO: WEEK3-virtual-memory alloc stack memory in pgdir
   // WEEK3-virtual-memory: reset cr3
 

@@ -16,6 +16,7 @@ typedef struct monitor {
 monitor_t *monitor_ptr;
 
 void clear_file() {
+    unlink(FILENAME);
     int fd = open(FILENAME, O_WRONLY | O_CREATE);
     if (fd >= 0) {
         close(fd);  // 创建文件并清空内容
@@ -46,6 +47,8 @@ int thread_write(void* arg) {
     int thread_id = (int)(long)arg;  // 获取线程ID
     char buf[BUFFER_SIZE];
 
+    memset(buf, 0, BUFFER_SIZE);
+
     // 写入线程ID到文件
     sprintf(buf, "%d\n", thread_id);
 
@@ -57,11 +60,11 @@ int thread_write(void* arg) {
         return 1;
     }
 
-    // 写入文件    
+    // 写入文件
     lseek(fd, 0, SEEK_END);
     write(fd, buf, strlen(buf));
     close(fd);
-    
+
     // 更新写入计数并检查条件
     P(mutex);
     monitor_ptr->write_count++;
@@ -75,14 +78,15 @@ int thread_write(void* arg) {
 int thread_read(void* arg) {
     int fd;
     char buf[BUFFER_SIZE];
-    int expected_count = NUM_THREADS * NUM_PROCESSES;
+    int expected_count = monitor_ptr->expected_count;
     int actual_count = 0;
+
+    memset(buf, 0, BUFFER_SIZE);
 
     // 等待所有写线程完成
     P(mutex);
     while (monitor_ptr->write_count < expected_count) {
         cv_wait(cv, mutex);
-        P(mutex);
     }
     cv_sigall(cv);
     V(mutex);
@@ -112,9 +116,7 @@ int thread_read(void* arg) {
 void run_threads() {
     void* stacks[NUM_THREADS];
     int thread_ids[NUM_THREADS];
-    
-    // monitor_ptr->expected_count = NUM_THREADS;  // 设置期望的写入计数
-    
+
     // 创建多个写线程
     for (int i = 0; i < NUM_THREADS; ++i) {
         stacks[i] = malloc(4096);  // 分配线程栈

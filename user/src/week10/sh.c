@@ -74,6 +74,13 @@ runcmd(struct cmd *cmd)
     if(ecmd->argv[0] == 0)
       exit(1);
     exec(ecmd->argv[0], ecmd->argv);
+//    // 如果失败且不是绝对路径，尝试在根目录中查找
+//    if (ecmd->argv[0][0] != '/') {
+//      char root_cmd[100];
+//      strcpy(root_cmd, "/");
+//      strncat(root_cmd, ecmd->argv[0], sizeof(root_cmd) - 2); // -2 因为 "/" 和 null 终止符
+//      exec(root_cmd, ecmd->argv);
+//    }
     fprintf(2, "exec %s failed\n", ecmd->argv[0]);
     break;
 

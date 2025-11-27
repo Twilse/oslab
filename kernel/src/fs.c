@@ -126,18 +126,46 @@ typedef struct super_block {
 } sb_t;
 
 // On disk inode
+//typedef struct dinode {
+//  uint32_t type;   // file type
+//  uint32_t device; // if it is a dev, its dev_id
+//  uint32_t size;   // file size
+//  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+//} dinode_t;
+//
+//struct inode {
+//  int no;
+//  int ref;
+//  int del;
+//  dinode_t dinode;
+//};
+
+//week10
+// On disk inode
 typedef struct dinode {
-  uint32_t type;   // file type
-  uint32_t device; // if it is a dev, its dev_id
+  uint16_t type;   // file type
+  uint16_t link_count; // link count for hard link
+  union {
+      uint32_t device;   // dev_id for device files
+      uint32_t pipe;     // pipe addr for FIFO files
+  };
   uint32_t size;   // file size
-  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 indirect
+  uint32_t addrs[NDIRECT + 1]; // data block addresses, 12 direct and 1 first indirect
 } dinode_t;
+
+#define DINODE_NUM 128
+typedef struct dinode_no {
+  dinode_t dinode;
+  uint32_t no;
+} dinode_no_t;
+
+static dinode_no_t open_dinodes[DINODE_NUM];//这个数组记录了系统内部当前的活动dinode表信息。
 
 struct inode {
   int no;
   int ref;
   int del;
-  dinode_t dinode;
+  dinode_t *dinode;
 };
 
 #define SUPER_BLOCK 32
@@ -166,7 +194,11 @@ static uint32_t dialloc(int type) {
   dinode_t dinode;
   for (uint32_t i = 1; i < sb.inum; ++i) {
     diread(&dinode, i);
-    TODO();
+//    TODO();
+    if(dinode.type != TYPE_NONE) continue;
+    dinode.type = type;
+    diwrite(&dinode, i);
+    return i;
   }
   assert(0);
 }
@@ -185,7 +217,16 @@ static uint32_t balloc() {
   for (int i = 0; i < BLK_NUM / 32; ++i) {
     bread(&byte, 4, sb.bitmap, i * 4);
     if (byte != 0xffffffff) {
-      TODO();
+//      TODO();
+        for(int j = 0; j < 32; j++){
+            if((0x1 << j) & (~byte)){
+                uint32_t no = (32 * i) + j;
+                bzero(no);
+                byte |= (0x1 << j);
+                bwrite(&byte, 4, sb.bitmap, i * 4);
+                return no;
+            }
+        }
     }
   }
   assert(0);
@@ -194,7 +235,12 @@ static uint32_t balloc() {
 static void bfree(uint32_t blkno) {
   // Lab3-2: clean the bit of blkno in bitmap
   assert(blkno >= 64); // cannot free first 64 block
-  TODO();
+//  TODO();
+  uint32_t byte;
+  bread(&byte, 4, sb.bitmap, (blkno / 32) * 4);
+  byte &= ~(0x1 << (blkno % 32));
+  bwrite(&byte, 4, sb.bitmap, (blkno / 32) * 4);
+
 }
 
 #define INODE_NUM 128
@@ -205,13 +251,54 @@ static inode_t *iget(uint32_t no) {
   // if there exist one inode whose no is just no, inc its ref and return it
   // otherwise, find a empty inode slot, init it and return it
   // if no empty inode slot, just abort
-  TODO();
+//  TODO();
+  for(int i = 0; i < INODE_NUM; i++){
+    inode_t *inode = &inodes[i];
+    if(inode->no == no && inode->ref > 0){
+      inode->ref++;
+        assert(inode->dinode != NULL);
+      return inode;
+    }
+  }
+
+  inode_t *inode = NULL;
+  for(int i = 0; i < INODE_NUM; i++){
+    if(inodes[i].ref == 0){
+      inode = &inodes[i];
+      inode->no = (int)no;
+      inode->ref = 1;
+      inode->del = 0;
+
+      bool flag = false;
+      for(int j = 0; j < DINODE_NUM; j++){
+        if(open_dinodes[j].no == no){
+          inode->dinode = &open_dinodes[j].dinode;
+          flag = true;
+          break;
+        }
+      }
+      if(flag) break;
+
+      for(int j = 0; j < DINODE_NUM; j++){
+        if(open_dinodes[j].no == 0){
+          open_dinodes[j].no = no;
+          inode->dinode = &open_dinodes[j].dinode;
+          break;
+        }
+      }
+      assert(inode != NULL && inode->dinode != NULL);
+      break;
+    }
+  }
+  assert(inode != NULL && inode->dinode != NULL);
+  diread(inode->dinode, no);
+  return inode;
 }
 
 static void iupdate(inode_t *inode) {
   // Lab3-2: sync the inode->dinode to disk
   // call me EVERYTIME after you edit inode->dinode
-  diwrite(&inode->dinode, inode->no);
+  diwrite(inode->dinode, inode->no);
 }
 
 
@@ -228,6 +315,7 @@ static void iupdate(inode_t *inode) {
 //   skipelem("", name) = skipelem("////", name) = NULL
 //
 static const char* skipelem(const char *path, char *name) {
+  assert(path != NULL && name != NULL);
   const char *s;
   int len;
   while (*path == '/') path++;
@@ -248,9 +336,9 @@ static const char* skipelem(const char *path, char *name) {
 
 static void idirinit(inode_t *inode, inode_t *parent) {
   // Lab3-2: init the dir inode, i.e. create . and .. dirent
-  assert(inode->dinode.type == TYPE_DIR);
-  assert(parent->dinode.type == TYPE_DIR); // both should be dir
-  assert(inode->dinode.size == 0); // inode shoule be empty
+  assert(inode->dinode->type == TYPE_DIR);
+  assert(parent->dinode->type == TYPE_DIR); // both should be dir
+  assert(inode->dinode->size == 0); // inode shoule be empty
   dirent_t dirent;
   // set .
   dirent.inode = inode->no;
@@ -267,25 +355,39 @@ static inode_t *ilookup(inode_t *parent, const char *name, uint32_t *off, int ty
   // if off is not NULL, store the offset of the dirent_t to it
   // if no such file and type == TYPE_NONE, return NULL
   // if no such file and type != TYPE_NONE, create the file with the type
-  assert(parent->dinode.type == TYPE_DIR); // parent must be a dir
+  assert(parent->dinode->type == TYPE_DIR); // parent must be a dir
   dirent_t dirent;
-  uint32_t size = parent->dinode.size, empty = size;
+  uint32_t size = parent->dinode->size, empty = size;
   for (uint32_t i = 0; i < size; i += sizeof dirent) {
     // directory is a file containing a sequence of dirent structures
     iread(parent, i, &dirent, sizeof dirent);
     if (dirent.inode == 0) {
-      // a invalid dirent, record the offset (used in create file), then skip
+      // an invalid dirent, record the offset (used in create file), then skip
       if (empty == size) empty = i;
       continue;
     }
     // a valid dirent, compare the name
-    TODO();
+//    TODO();
+    if(strcmp(dirent.name, name) != 0) continue;
+    if(off != NULL){
+      *off = i;
+    }
+    return iget(dirent.inode);
   }
   // not found
   if (type == TYPE_NONE) return NULL;
   // need to create the file, first alloc inode, then init dirent, write it to parent
   // if you create a dir, remember to init it's . and ..
-  TODO();
+//  TODO();
+  uint32_t inode_no = dialloc(type);
+  inode_t *inode = iget(inode_no);
+  if(type == TYPE_DIR) idirinit(inode, parent);
+  dirent_t new_dirent;
+  new_dirent.inode = inode_no;
+  strcpy(new_dirent.name, name);
+  iwrite(parent, empty, &new_dirent, sizeof new_dirent);
+  if(off != NULL) *off = empty;
+  return inode;
 }
 
 static inode_t *iopen_parent(const char *path, char *name) {
@@ -296,12 +398,12 @@ static inode_t *iopen_parent(const char *path, char *name) {
   if (path[0] == '/') {
     ip = iget(sb.root);
   } else {
-    ip = idup(proc_curr()->cwd);
+    ip = idup(proc_curr()->group_leader->cwd);
   }
   assert(ip);
   while ((path = skipelem(path, name))) {
     // curr round: need to search name in ip
-    if (ip->dinode.type != TYPE_DIR) {
+    if (ip->dinode->type != TYPE_DIR) {
       // not dir, cannot search
       iclose(ip);
       return NULL;
@@ -336,19 +438,42 @@ inode_t *iopen(const char *path, int type) {
   }
   // path do have parent, use iopen_parent and ilookup to open it
   // remember to close the parent inode after you ilookup it
-  TODO();
+//  TODO();
+  inode_t *parent = iopen_parent(path, name);
+  if(parent == NULL) return NULL;
+  inode_t *file = ilookup(parent, name, NULL, type);
+  iclose(parent);
+  return file;
 }
 
 static uint32_t iwalk(inode_t *inode, uint32_t no) {
   // return the blkno of the file's data's no th block, if no, alloc it
   if (no < NDIRECT) {
     // direct address
-    TODO();
+//    TODO();
+    uint32_t *res = &inode->dinode->addrs[no];
+    if(*res == 0){
+      *res = balloc();
+      iupdate(inode);
+    }
+    return *res;
   }
   no -= NDIRECT;
   if (no < NINDIRECT) {
     // indirect address
-    TODO();
+//    TODO();
+    uint32_t *indirect_idx_block_no = &inode->dinode->addrs[NDIRECT];
+    if(*indirect_idx_block_no == 0){
+      *indirect_idx_block_no = balloc();
+      iupdate(inode);
+    }
+    uint32_t block_no;
+    bread(&block_no, sizeof block_no, *indirect_idx_block_no, (no * (sizeof block_no)));
+    if(block_no == 0){
+      block_no = balloc();
+      bwrite(&block_no, sizeof block_no, *indirect_idx_block_no, (no * (sizeof block_no)));
+    }
+    return block_no;
   }
   assert(0); // file too big, not need to handle this case
 }
@@ -356,7 +481,19 @@ static uint32_t iwalk(inode_t *inode, uint32_t no) {
 int iread(inode_t *inode, uint32_t off, void *buf, uint32_t len) {
   // Lab3-2: read the inode's data [off, MIN(off+len, size)) to buf
   // use iwalk to get the blkno and read blk by blk
-  TODO();
+//  TODO();
+    int off_in_mem = 0;
+    uint32_t end = (off + len) < inode->dinode->size ? (off + len) : inode->dinode->size;
+    for(uint32_t no = off / BLK_SIZE; no < (end % BLK_SIZE == 0 ? (end / BLK_SIZE) : (end / BLK_SIZE) + 1); no++){
+        uint32_t blk_no = iwalk(inode, no);
+        uint32_t read_start = no * BLK_SIZE < off ? off : no * BLK_SIZE;
+        uint32_t read_end = (no + 1) * BLK_SIZE < end ? (no + 1) * BLK_SIZE : end;
+        uint32_t read_len = read_end - read_start;
+        assert(read_len <= BLK_SIZE);
+        bread((uint8_t *)buf + off_in_mem, read_len, blk_no, read_start % BLK_SIZE);
+        off_in_mem += (int)read_len;
+    }
+    return off_in_mem;
 }
 
 int iwrite(inode_t *inode, uint32_t off, const void *buf, uint32_t len) {
@@ -364,13 +501,55 @@ int iwrite(inode_t *inode, uint32_t off, const void *buf, uint32_t len) {
   // if off>size, return -1 (can not cross size before write)
   // if off+len>size, update it as new size (but can cross size after write)
   // use iwalk to get the blkno and read blk by blk
-  TODO();
+//  TODO();
+    if(off > isize(inode)) return -1;
+    int off_in_mem = 0;
+    uint32_t end = off + len;
+    for(uint32_t no = off / BLK_SIZE; no < (end % BLK_SIZE == 0 ? (end / BLK_SIZE) : (end / BLK_SIZE) + 1); no++){
+        uint32_t blk_no = iwalk(inode, no);
+        uint32_t read_start = no * BLK_SIZE < off ? off : no * BLK_SIZE;
+        uint32_t read_end = (no + 1) * BLK_SIZE < end ? (no + 1) * BLK_SIZE : end;
+        uint32_t read_len = read_end - read_start;
+        assert(read_len <= BLK_SIZE);
+        bwrite((uint8_t *)buf + off_in_mem, read_len, blk_no, read_start % BLK_SIZE);
+        off_in_mem += (int)read_len;
+    }
+    if(end > inode->dinode->size){
+        inode->dinode->size = end;
+        iupdate(inode);
+    }
+    return off_in_mem;
 }
 
 void itrunc(inode_t *inode) {
   // Lab3-2: free all data block used by inode (direct and indirect)
   // mark all address of inode 0 and mark its size 0
-  TODO();
+//  TODO();
+    // 释放直接索引块
+    for (int i = 0; i < NDIRECT; i++) {
+        if (inode->dinode->addrs[i] != 0) {
+            bfree(inode->dinode->addrs[i]);
+            inode->dinode->addrs[i] = 0;
+        }
+    }
+
+    // 释放间接索引块
+    if (inode->dinode->addrs[NDIRECT] != 0) {
+        uint32_t indirect_block[BLK_SIZE / 4];
+        bread(indirect_block, BLK_SIZE, inode->dinode->addrs[NDIRECT], 0);
+
+        for (int i = 0; i < BLK_SIZE / 4; i++) {
+            if (indirect_block[i] != 0) {
+                bfree(indirect_block[i]);
+            }
+        }
+
+        bfree(inode->dinode->addrs[NDIRECT]);
+        inode->dinode->addrs[NDIRECT] = 0;
+    }
+
+    inode->dinode->size = 0;
+    iupdate(inode);
 }
 
 inode_t *idup(inode_t *inode) {
@@ -384,16 +563,27 @@ void iclose(inode_t *inode) {
   if (inode->ref == 1 && inode->del) {
     itrunc(inode);
     difree(inode->no);
+    for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
+        if(&(open_dinodes[i].dinode) == inode->dinode){
+            open_dinodes[i].no = 0;
+            inode->dinode = NULL;
+            break;
+        }
+    }
   }
   inode->ref -= 1;
 }
 
 uint32_t isize(inode_t *inode) {
-  return inode->dinode.size;
+//  assert(inode);
+//  assert(inode->dinode != NULL);
+  return inode->dinode->size;
 }
 
 int itype(inode_t *inode) {
-  return inode->dinode.type;
+//  assert(inode);
+//  assert(inode->dinode != NULL);
+  return inode->dinode->type;
 }
 
 uint32_t ino(inode_t *inode) {
@@ -401,13 +591,15 @@ uint32_t ino(inode_t *inode) {
 }
 
 int idevid(inode_t *inode) {
-  return itype(inode) == TYPE_DEV ? inode->dinode.device : -1;
+  assert(inode);
+  assert(inode->dinode != NULL);
+  return (int)(itype(inode) == TYPE_DEV ? inode->dinode->device : -1);
 }
 
 void iadddev(const char *name, int id) {
   inode_t *ip = iopen(name, TYPE_DEV);
   assert(ip);
-  ip->dinode.device = id;
+  ip->dinode->device = id;
   iupdate(ip);
   iclose(ip);
 }
@@ -416,8 +608,14 @@ static int idirempty(inode_t *inode) {
   // Lab3-2: return whether the dir of inode is empty
   // the first two dirent of dir must be . and ..
   // you just need to check whether other dirent are all invalid
-  assert(inode->dinode.type == TYPE_DIR);
-  TODO();
+  assert(inode->dinode->type == TYPE_DIR);
+//  TODO();
+  dirent_t dirent;
+    for(int off = 2 * sizeof dirent; off < isize(inode); off += sizeof dirent){
+      if(iread(inode, off, &dirent, sizeof dirent) != sizeof dirent) continue;
+      if(dirent.inode != 0) return 0;
+  }
+  return 1;
 }
 
 int iremove(const char *path) {
@@ -426,9 +624,41 @@ int iremove(const char *path) {
   // then find file in parent, if not exist, return -1
   // if the file need to remove is a dir, only remove it when it's empty
   // . and .. cannot be remove, so check name set by iopen_parent
-  // remove a file just need to clean the dirent points to it and set its inode's del
+  // remove a file just need to clean the empty_dirent points to it and set its inode's del
   // the real remove will be done at iclose, after everyone close it
-  TODO();
+//  TODO();
+    char name[MAX_NAME + 1];
+    inode_t *dir = iopen_parent(path, name);
+    if(dir == NULL) return -1;
+    if(strcmp(name, ".") == 0 || strcmp(name, "..") == 0){
+        iclose(dir);
+        return -1;
+    }
+
+    uint32_t off;
+    inode_t *file = ilookup(dir, name, &off, TYPE_NONE);
+
+    if(file == NULL){
+        iclose(dir);
+        return -1;
+    }
+
+    // 检查是否是非空目录
+    if(itype(file) == TYPE_DIR && !idirempty(file)){
+        iclose(file);
+        iclose(dir);
+        return -1;
+    }
+
+    file->del = 1;
+
+    dirent_t empty_dirent;
+    memset(&empty_dirent, 0, sizeof empty_dirent);
+    iwrite(dir, off, &empty_dirent, sizeof empty_dirent);
+    iclose(file);
+    iclose(dir);
+    return 0;
+
 }
 
 #endif
