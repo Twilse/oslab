@@ -33,6 +33,7 @@ int sys_write(int fd, const void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
   proc_t *curr_thread = proc_curr();
   file_t *file = proc_getfile(curr_thread, fd);
+  if(file == NULL) panic("h\n");
   if(file == NULL) return -1;
   return fwrite(file, buf, count);
 //  return serial_write(buf, count);
@@ -42,6 +43,11 @@ int sys_read(int fd, void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
     proc_t *curr_thread = proc_curr();
     file_t *file = proc_getfile(curr_thread, fd);
+    if(file == NULL) {
+        Log("%d\n", fd);
+        panic("h\n");
+    }
+
     if(file == NULL) return -1;
     return fread(file, buf, count);
 //  return serial_read(buf, count);
@@ -312,7 +318,7 @@ int sys_open(const char *path, int mode) {
     proc_t *curr_proc_leader = curr_proc->group_leader;
     int fd = proc_allocfile(curr_proc);
     if(fd < 0) return -1;
-    file_t *file = fopen(path, mode);
+    file_t *file = fopen(path, mode, 0);
     if(file == NULL) return -1;
     curr_proc_leader->files[fd] = file;
     return fd;
@@ -363,6 +369,12 @@ int sys_fstat(int fd, struct stat *st) {
         case TYPE_DEV:{
             st->type = TYPE_DEV;
             st->size = 0;
+            st->node = 0;
+            return 0;
+        }
+        case TYPE_PIPE:{
+            st->type = TYPE_PIPE;
+            st->size = file->pipe->full;
             st->node = 0;
             return 0;
         }
@@ -561,7 +573,30 @@ int sys_cv_close(int cv_id) {
 }
 
 int sys_pipe(int fd[2]) {
-  TODO();
+//  TODO();
+    file_t *pipe_files[2];
+    proc_t *curr_thread = proc_curr();
+
+    if (pipe_open(pipe_files) < 0) {
+        return -1;
+    }
+
+    // 分配文件描述符
+    int read_fd = proc_allocfile(curr_thread);
+    int write_fd = proc_allocfile(curr_thread);
+
+    if (read_fd < 0 || write_fd < 0) {
+        return -1;
+    }
+
+    fd[0] = read_fd;
+    fd[1] = write_fd;
+
+    curr_thread->group_leader->files[read_fd] = pipe_files[0];
+    curr_thread->group_leader->files[write_fd] = pipe_files[1];
+    printf("%p\n%p\n", curr_thread->group_leader->files[read_fd], curr_thread->group_leader->files[write_fd]);
+
+    return 0;
 }
 
 int sys_mkfifo(const char *path, int mode){
@@ -569,11 +604,13 @@ int sys_mkfifo(const char *path, int mode){
 }
 
 int sys_link(const char *oldpath, const char *newpath) {
-  TODO();
+//  TODO();
+    return flink(oldpath, newpath);
 }
 
 int sys_symlink(const char *oldpath, const char *newpath) {
-  TODO();
+//  TODO();
+    return fsymlink(oldpath, newpath);
 }
 
 int sys_sigaction(int signo, const void *act, void **oldact){

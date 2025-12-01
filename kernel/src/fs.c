@@ -197,6 +197,7 @@ static uint32_t dialloc(int type) {
 //    TODO();
     if(dinode.type != TYPE_NONE) continue;
     dinode.type = type;
+    dinode.link_count = 1;
     diwrite(&dinode, i);
     return i;
   }
@@ -650,7 +651,12 @@ int iremove(const char *path) {
         return -1;
     }
 
-    file->del = 1;
+    file->dinode->link_count--;
+    iupdate(file);
+
+    if(file->dinode->link_count == 0) {
+        file->del = 1;
+    }
 
     dirent_t empty_dirent;
     memset(&empty_dirent, 0, sizeof empty_dirent);
@@ -659,6 +665,93 @@ int iremove(const char *path) {
     iclose(dir);
     return 0;
 
+}
+
+inode_t *ilink(const char *path, inode_t *old_inode){
+    if (old_inode == NULL) return NULL;
+
+    char name[MAX_NAME + 1];
+    inode_t *parent = iopen_parent(path, name);
+    if (parent == NULL) return NULL;
+
+    // 检查父目录类型
+    if (parent->dinode->type != TYPE_DIR) {
+        iclose(parent);
+        return NULL;
+    }
+
+    // 遍历父目录，检查文件名是否已存在
+    dirent_t dirent;
+    uint32_t size = parent->dinode->size;
+    uint32_t empty_offset = size;
+
+    for (uint32_t i = 0; i < size; i += sizeof(dirent)) {
+        iread(parent, i, &dirent, sizeof(dirent));
+        if (dirent.inode == 0) {
+            if (empty_offset == size) empty_offset = i;
+            continue;
+        }
+        if (strcmp(dirent.name, name) == 0) {
+            // 文件名已存在
+            iclose(parent);
+            return NULL;
+        }
+    }
+
+    // 创建新的目录项指向现有的 dinode
+    dirent.inode = old_inode->no;
+    strcpy(dirent.name, name);
+
+    // 如果目录空间不足，扩展目录
+//    if (empty_offset + sizeof(dirent) > size) {
+//        parent->dinode->size = empty_offset + sizeof(dirent);
+//        iupdate(parent);
+//    }
+
+    iwrite(parent, empty_offset, &dirent, sizeof(dirent));
+
+    // 增加原 new_inode 的链接计数
+    old_inode->dinode->link_count++;
+    iupdate(old_inode);
+
+    // 创建新的 new_inode 结构指向相同的 dinode
+    inode_t *new_inode = NULL;
+    uint32_t no = old_inode->no;
+    for(int i = 0; i < INODE_NUM; i++){
+        if(inodes[i].ref == 0){
+            new_inode = &inodes[i];
+            new_inode->no = (int)no;
+            new_inode->ref = 1;
+            new_inode->del = 0;
+
+            new_inode->dinode = old_inode->dinode;
+
+            assert(new_inode != NULL && new_inode->dinode != NULL);
+            // 在活动 dinode 数组中查找或创建对应项
+            bool found = false;
+            for(int j = 0; j < DINODE_NUM; j++) {
+                if(open_dinodes[j].no == no) {
+                    found = true;
+                    break;
+                }
+            }
+            if(found) break;
+            //这里应该到不了，毕竟old_inode的dinode应该是活动的
+            // 如果还没有在活动 dinode 数组中，添加它
+            for (int j = 0; j < DINODE_NUM; j++) {
+                if (open_dinodes[j].no == 0) {
+                    open_dinodes[j].no = old_inode->no;
+                    memcpy(&open_dinodes[j].dinode, old_inode->dinode, sizeof(dinode_t));
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    assert(new_inode != NULL && new_inode->dinode != NULL);
+//    diread(new_inode->dinode, no);
+    iclose(parent);
+    return new_inode;
 }
 
 #endif
