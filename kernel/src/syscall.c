@@ -33,7 +33,6 @@ int sys_write(int fd, const void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
   proc_t *curr_thread = proc_curr();
   file_t *file = proc_getfile(curr_thread, fd);
-  if(file == NULL) panic("h\n");
   if(file == NULL) return -1;
   return fwrite(file, buf, count);
 //  return serial_write(buf, count);
@@ -43,11 +42,6 @@ int sys_read(int fd, void *buf, size_t count) {
   // TODO: rewrite me at Lab3-1
     proc_t *curr_thread = proc_curr();
     file_t *file = proc_getfile(curr_thread, fd);
-    if(file == NULL) {
-        Log("%d\n", fd);
-        panic("h\n");
-    }
-
     if(file == NULL) return -1;
     return fread(file, buf, count);
 //  return serial_read(buf, count);
@@ -378,6 +372,12 @@ int sys_fstat(int fd, struct stat *st) {
             st->node = 0;
             return 0;
         }
+        case TYPE_FIFO:{
+            st->type = TYPE_FIFO;
+            st->size = file->pipe->full;
+            st->node = ino(file->inode);
+            return 0;
+        }
         default:
             return -1;
     }
@@ -583,24 +583,35 @@ int sys_pipe(int fd[2]) {
 
     // 分配文件描述符
     int read_fd = proc_allocfile(curr_thread);
-    int write_fd = proc_allocfile(curr_thread);
-
-    if (read_fd < 0 || write_fd < 0) {
-        return -1;
-    }
-
+    if(read_fd < 0) goto bad;
     fd[0] = read_fd;
-    fd[1] = write_fd;
-
     curr_thread->group_leader->files[read_fd] = pipe_files[0];
+
+    int write_fd = proc_allocfile(curr_thread);
+    if(write_fd < 0) goto bad;
+    fd[1] = write_fd;
     curr_thread->group_leader->files[write_fd] = pipe_files[1];
-    printf("%p\n%p\n", curr_thread->group_leader->files[read_fd], curr_thread->group_leader->files[write_fd]);
+
 
     return 0;
+    bad:
+    fclose(pipe_files[0]);
+    fclose(pipe_files[1]);
+    return -1;
 }
 
 int sys_mkfifo(const char *path, int mode){
-  TODO();
+//  TODO();
+    file_t *file = mkfifo(path, mode);
+    if(file == NULL) return -1;
+    proc_t *curr_thread = proc_curr();
+    int fifo_fd = proc_allocfile(curr_thread);
+    if(fifo_fd < 0){
+        fclose(file);
+        return -1;
+    }
+    curr_thread->group_leader->files[fifo_fd] = file;
+    return fifo_fd;
 }
 
 int sys_link(const char *oldpath, const char *newpath) {

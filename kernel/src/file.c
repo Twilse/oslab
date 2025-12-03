@@ -112,6 +112,23 @@ file_t *fopen(const char *path, int mode, int depth) {
       } else {
           goto bad;  // 目标文件打开失败
       }
+  } else if(type == TYPE_FIFO){
+      pipe_t *pipe = (pipe_t *)ififoaddr(ip);
+      // 检查管道是否有效（持久性问题处理）
+      if (pipe == NULL || pipe->no != ino(ip)) {
+          // 需要重新分配管道
+          pipe = pipe_alloc();
+          if (pipe == NULL) {
+              goto bad;
+          }
+          pipe_init(pipe);
+          pipe->no = (int)ino(ip);
+          isetfifo(ip, pipe);
+      }
+      fp->pipe = pipe;
+      fp->type = TYPE_FIFO;
+      fp->inode = ip;
+      fp->offset = 0;
   } else assert(0);
   fp->readable = !(mode & O_WRONLY);
   fp->writable = (mode & O_WRONLY) || (mode & O_RDWR);
@@ -125,11 +142,7 @@ bad:
 int fread(file_t *file, void *buf, uint32_t size) {
   // Lab3-1, distribute read operation by file's type
   // remember to add offset if type is FILE (check if iread return value >= 0!)
-    Log("s\n");
-
-    if (!file->readable) return -1;
-    Log("s\n");
-
+  if (!file->readable) return -1;
 //  TODO();
   PD *curr_pd = proc_curr()->pgdir;
   uint32_t start = PAGE_DOWN(buf);
@@ -152,8 +165,7 @@ int fread(file_t *file, void *buf, uint32_t size) {
       case TYPE_DEV:
           return file->dev_op->read(buf, size);
       case TYPE_PIPE:
-          Log("s2\n");
-
+      case TYPE_FIFO:
           return pipe_read(file, buf, size);
       default:
           panic("error type\n");
@@ -163,11 +175,7 @@ int fread(file_t *file, void *buf, uint32_t size) {
 int fwrite(file_t *file, const void *buf, uint32_t size) {
   // Lab3-1, distribute write operation by file's type
   // remember to add offset if type is FILE (check if iwrite return value >= 0!)
-    Log("s\n");
-
-    if (!file->writable) return -1;
-    Log("s\n");
-
+  if (!file->writable) return -1;
 //  TODO();
   inode_t *inode = file->inode;
 
@@ -181,8 +189,7 @@ int fwrite(file_t *file, const void *buf, uint32_t size) {
       case TYPE_DEV:
           return file->dev_op->write(buf, size);
       case TYPE_PIPE:
-          Log("s2\n");
-
+      case TYPE_FIFO:
           return pipe_write(file, buf, size);
       default:
           panic("error type\n");
@@ -246,7 +253,7 @@ void fclose(file_t *file) {
             sem_v(&pipe->cv_buf);
         }
     }
-    if(file->type != TYPE_FILE) return;
+    if(file->type != TYPE_FILE && file->type != TYPE_FIFO) return;
     iclose(file->inode);
 }
 
@@ -353,7 +360,6 @@ void pipe_close(pipe_t *pipe) {
 }
 
 int pipe_write(file_t *file, const void *buf, uint32_t size) {
-    Log("s\n");
     pipe_t *pipe = file->pipe;
     if (!pipe->write_open) {
         return -1;  // 写端已关闭
@@ -405,8 +411,6 @@ int pipe_write(file_t *file, const void *buf, uint32_t size) {
 }
 
 int pipe_read(file_t *file, void *buf, uint32_t size) {
-    Log("s\n");
-
     pipe_t *pipe = file->pipe;
     if (!pipe->read_open) {
         return -1;  // 读端已关闭
@@ -415,44 +419,91 @@ int pipe_read(file_t *file, void *buf, uint32_t size) {
     char *cbuf = buf;
     int read = 0;
 
-    while (read < size) {
-        // 等待条件：写端未关闭且缓冲区有数据
-        while (pipe->write_open && pipe->full == 0) {
-            // 使用信号量模拟条件变量等待
-            sem_p(&pipe->cv_buf);
-        }
-
-        if (pipe->full == 0 && !pipe->write_open) {
-            // 写端已关闭且没有数据可读
-            break;
-        }
-
-        // 进入临界区
-        sem_p(&pipe->mutex);
-
-        // 计算本次可读取的字节数
-        int to_read = (int)size - read;
-        if (to_read > pipe->full) {
-            to_read = pipe->full;
-        }
-
-        // 读取数据（考虑环形缓冲区）
-        for (int i = 0; i < to_read; i++) {
-            cbuf[read + i] = pipe->buffer[pipe->read_pos];
-            pipe->read_pos = (pipe->read_pos + 1) % PIPE_SIZE;
-        }
-
-        // 更新计数
-        pipe->full -= to_read;
-        pipe->empty += to_read;
-        read += to_read;
-
-        // 离开临界区
-        sem_v(&pipe->mutex);
-
-        // 通知等待的写者
-        sem_v(&pipe->cv_buf);
+    // 等待条件：写端未关闭且缓冲区有数据
+    while (pipe->write_open && pipe->full == 0) {
+        // 使用信号量模拟条件变量等待
+        sem_p(&pipe->cv_buf);
     }
 
+    if (pipe->full == 0 && !pipe->write_open) {
+        // 写端已关闭且没有数据可读
+        return -1;
+    }
+
+    // 进入临界区
+    sem_p(&pipe->mutex);
+
+    // 计算本次可读取的字节数
+    int to_read = (int)size - read;
+    if (to_read > pipe->full) {
+        to_read = pipe->full;
+    }
+
+    // 读取数据（考虑环形缓冲区）
+    for (int i = 0; i < to_read; i++) {
+        cbuf[read + i] = pipe->buffer[pipe->read_pos];
+        pipe->read_pos = (pipe->read_pos + 1) % PIPE_SIZE;
+    }
+
+    // 更新计数
+    pipe->full -= to_read;
+    pipe->empty += to_read;
+    read += to_read;
+
+    // 离开临界区
+    sem_v(&pipe->mutex);
+
+    // 通知等待的写者
+    sem_v(&pipe->cv_buf);
+
     return read;
+}
+
+file_t *mkfifo(const char *path, int mode){
+    inode_t *test_inode = iopen(path, TYPE_NONE);
+    if(test_inode != NULL) {
+        iclose(test_inode);
+        return NULL;
+    }
+    inode_t *inode = iopen(path, TYPE_FIFO);
+    if(!inode) {
+        return NULL;
+    }
+
+    pipe_t *new_pipe = pipe_alloc();
+    if(!new_pipe){
+        iclose(inode);
+        return NULL;
+    }
+    pipe_init(new_pipe);
+
+    file_t *fp = falloc();
+    if(!fp){
+        pipe_close(new_pipe);
+        iclose(inode);
+        return NULL;
+    }
+
+    isetfifo(inode, new_pipe);
+    new_pipe->no = (int)ino(inode);
+
+    fp->type = TYPE_FIFO;
+    fp->pipe = new_pipe;
+    fp->inode = inode;
+    fp->readable = !(mode & O_WRONLY);
+    fp->writable = (mode & O_WRONLY) || (mode & O_RDWR);
+    fp->offset = 0;
+    return fp;
+}
+
+void rmfifo(int no){
+    // 遍历所有管道，找到对应 inode 号的管道并关闭
+    if(no == 0) return;
+    for (int i = 0; i < TOTAL_PIPE; i++) {
+        if (pipes[i].no == no) {
+            pipe_close(&pipes[i]);
+            pipes[i].no = 0;  // 重置标记
+            break;
+        }
+    }
 }

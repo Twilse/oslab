@@ -562,6 +562,10 @@ inode_t *idup(inode_t *inode) {
 void iclose(inode_t *inode) {
   assert(inode);
   if (inode->ref == 1 && inode->del) {
+    //fifo file
+    if(inode->dinode->type == TYPE_FIFO){
+        rmfifo(inode->no);
+    }
     itrunc(inode);
     difree(inode->no);
     for(int i = 0; i < DINODE_NUM; i++){ // 在活动dinode数组中找到对应的项并释放它
@@ -752,6 +756,19 @@ inode_t *ilink(const char *path, inode_t *old_inode){
 //    diread(new_inode->dinode, no);
     iclose(parent);
     return new_inode;
+}
+
+int ififoaddr(inode_t *inode){
+    assert(inode);
+    assert(inode->dinode);
+    return (int)inode->dinode->pipe;
+}
+
+void isetfifo(inode_t *ip, void *pipe){
+    assert(ip);
+    assert(ip->dinode);
+    ip->dinode->pipe = (uint32_t)pipe;
+    iupdate(ip);
 }
 
 #endif
