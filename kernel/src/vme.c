@@ -112,10 +112,12 @@ void kfree(void *ptr) {
   // WEEK3-virtual-memory: free a page to kernel heap
   // you can just do nothing :)
   // TODO();
+    assert(PAGE_DOWN(ptr) >= KER_MEM && PAGE_DOWN(ptr) < PHY_MEM);
   page_t *free_page = (page_t *)PAGE_DOWN(ptr);
 
   if((--pm_ref[(size_t)free_page / PGSIZE]) > 0) return;
 
+  memset(free_page, 0, PGSIZE);
   free_page->next = free_page_list;
   free_page_list = free_page;
 //  set_page_present(free_page, false);
@@ -149,11 +151,11 @@ PD *vm_alloc() {
 }
 
 
-void vm_teardown(PD *pgdir) {
+void vm_teardown(PD *pgdir) {//proc_free's call and the 2nd call of sys_exec of this func have problem
   // WEEK3-virtual-memory: free all pages mapping above PHY_MEM in pgdir, then free itself
   // you can just do nothing :)
   //TODO();
-  return;
+//  return;
   if (pgdir == NULL) return;
 
   int kernel_pde_count = PHY_MEM / PT_SIZE;
@@ -180,7 +182,7 @@ void vm_teardown(PD *pgdir) {
         PTE *pte = &pt->pte[j];
         uintptr_t pa = (uintptr_t)(pt->pte[j].val & page_addr_mask);
 
-        if (pa >= (uintptr_t)KER_MEM) {
+        if (pa >= (uintptr_t)KER_MEM && pa < PHY_MEM) {
 
           pte->val = 0;
           kfree((void *)pa);
